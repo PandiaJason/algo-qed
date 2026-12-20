@@ -5,6 +5,19 @@ All notable changes to ALGO(qed) will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-20
+
+### Added
+- Zero-import Python comment contracts (`# @requires`, `# @ensures`, `# @invariant`, `# @decreases`, `# @modifies`, `# @raises`) matching Go and C++ syntax.
+- Drop-in `AGENTS.md` for AI coding agents (Claude Code, Cursor, Codex, Antigravity).
+- Clean light-theme ALGO-branded SVG architecture diagram (`docs/architecture.svg`) and semantic-colored terminal demo (`docs/demo.svg`).
+- Runnable `examples/wallet_withdraw.py` Manual vs AI vs ALGO(qed) walkthrough and `examples/ai_bugs_tests_miss.py` showcase.
+- Community health docs: `CONTRIBUTING.md`, `SECURITY.md`, and `.github/ISSUE_TEMPLATE/soundness_bug.yml`.
+- Reusable GitHub Action (`action.yml`) and PyPI Trusted Publishing release workflow.
+
+### Fixed
+- Distinguished language-accurate overflow semantics (`--overflow-mode auto | ub | wrap | strict`): C++ signed overflow / `-INT_MIN` / `INT_MIN / -1` / `INT_MIN % -1` treated as UB; Go signed overflow respects defined two's-complement wraparound by default.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added
