@@ -16,18 +16,6 @@ Write short behavioural contracts in your existing language and prove that *no i
 
 Unit tests only check the few inputs you thought to write. Edge cases (`count == 0`, empty string `""`, `INT32_MIN / -1`, rare branches) slip past green test suites and ship to production. At the same time, AI coding agents generate code faster than humans can manually review.
 
-## What ALGO(qed) Does
-
-You attach short rules to a function (`@requires` for valid inputs, `@ensures` for guaranteed output). ALGO(qed) translates your code into mathematical formulas and asks **Z3**: *"Does any input break these rules?"*
-
-- **No failing input exists** → `VERIFIED ∎`
-- **A failing input exists** → `DISPROVEN` (prints the exact counterexample)
-- **Solver is unsure or hits a bound** → `BOUNDED_VERIFIED` or `INCONCLUSIVE` (never fakes a pass)
-
-<p align="center">
-  <img src="docs/demo.svg?v=4" alt="ALGO(qed) catching 6 bugs that pass unit tests" width="100%"/>
-</p>
-
 ## Example: Manual vs AI vs ALGO(qed)
 
 A wallet withdrawal function should never return a negative balance.
