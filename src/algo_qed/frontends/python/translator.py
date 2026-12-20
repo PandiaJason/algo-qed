@@ -103,6 +103,48 @@ _CMPOP_MAP: dict[type[ast.cmpop], str] = {
 }
 
 
+def _extract_comment_contracts(
+    source: str,
+    fn_line: int,
+    file_path: str,
+) -> "ContractSpec":
+    """Extract `# @requires ...`, `# @ensures ...`, etc. comments directly above a def."""
+    from algo_qed.contracts.ast import ContractClause, ContractSpec
+
+    spec = ContractSpec()
+    lines = source.splitlines()
+    idx = fn_line - 2  # 0-based line immediately above `def`
+    collected: list[tuple[int, str]] = []
+    while idx >= 0:
+        stripped = lines[idx].strip()
+        if stripped.startswith("#"):
+            collected.append((idx + 1, stripped[1:].strip()))
+            idx -= 1
+        else:
+            break
+
+    field_map = {
+        "requires": spec.requires,
+        "ensures": spec.ensures,
+        "invariant": spec.invariants,
+        "decreases": spec.decreases,
+    }
+    for line_no, text in reversed(collected):
+        loc = SourceLocation(file=file_path, line=line_no, col=0)
+        for kind, target_list in field_map.items():
+            prefix = f"@{kind} "
+            if text.startswith(prefix):
+                raw = text[len(prefix) :].strip()
+                target_list.append(ContractClause(kind=kind, raw=raw, location=loc))
+                break
+        else:
+            if text.startswith("@modifies "):
+                spec.modifies.append(text[len("@modifies ") :].strip())
+            elif text.startswith("@raises "):
+                spec.raises.append(text[len("@raises ") :].strip())
+    return spec
+
+
 class PythonFrontend(LanguageFrontend):
     """Static Python AST frontend producing universal typed IR."""
 
@@ -194,6 +236,14 @@ class PythonFrontend(LanguageFrontend):
     ) -> FunctionIR:
         loc = self._loc(node, file_path)
         spec = extract_contract_spec(node.decorator_list, file_path=file_path)
+        # Also support zero-import comment contracts (`# @requires ...`, `# @ensures ...`)
+        # directly above the function or above its decorators.
+        first_line = min(
+            [node.lineno] + [getattr(d, "lineno", node.lineno) for d in node.decorator_list]
+        )
+        comment_spec = _extract_comment_contracts(source, first_line, file_path)
+        if comment_spec.has_clauses():
+            spec = comment_spec.merge(spec)
         contract_ir = compile_contract_spec(spec, allowed_functions=allowed_funcs)
 
         params: list[Param] = []

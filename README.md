@@ -176,12 +176,12 @@ ALGO(qed) reads source files statically (`ast.parse`, `go/parser`, Clang JSON AS
 | Scenario | Import needed? | Contracts needed? | What ALGO(qed) checks | Command |
 |---|---|---|---|---|
 | **Plain Python** | No | No | Div/mod by zero, bounds errors, unexpected exceptions, termination | `algo-qed verify legacy.py --function name` |
-| **Python CLI + rules** | No* | `@requires` / `@ensures` | Full contract proof + safety (file is never executed) | `algo-qed verify wallet.py` |
+| **Python comment rules** | Never | `# @requires` / `# @ensures` | Full contract proof + safety (zero runtime dependency!) | `algo-qed verify wallet.py` |
 | **Python API / `pytest`** | Yes | `@requires` / `@ensures` | Same proof inside your code or test suite (`verify(fn)`) | `pytest` |
 | **Go / C++** | Never | `// @requires` / `// @ensures` | Contracts + overflow (Go wrap/`strict`, C++ UB) + div by zero | `algo-qed verify file.go` / `file.cpp` |
 | **CI / AI Agents (MCP)** | No | Optional | Automated PR gating (`action.yml`) or deterministic tool calls | `algo-qed mcp` |
 
-<sub>*In Python, `from algo_qed import requires, ensures` is only needed if you also run that file directly with `python file.py`.</sub>
+<sub>Comment contracts (`# @requires` in Python, `// @requires` in Go/C++) need zero imports and work cleanly with any existing runtime.</sub>
 
 ## Installation
 

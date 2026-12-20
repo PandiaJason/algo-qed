@@ -330,6 +330,33 @@ def quant_ok(x: int) -> int:
     assert rep.status == VerificationStatus.VERIFIED
 
 
+def test_python_comment_contracts_require_zero_imports():
+    reports = verify_source(
+        '''
+# @requires balance >= 0
+# @requires amount >= 0
+# @ensures result >= 0
+def withdraw_buggy(balance: int, amount: int) -> int:
+    if amount <= balance:
+        return balance - amount
+    return balance - 1
+
+# @requires balance >= 0
+# @requires amount >= 0
+# @ensures result >= 0
+# @ensures result == balance - amount if amount <= balance else result == balance
+def withdraw_fixed(balance: int, amount: int) -> int:
+    if amount <= balance:
+        return balance - amount
+    return balance
+'''
+    )
+    by_name = {r.function_name: r for r in reports}
+    assert by_name["withdraw_buggy"].status == VerificationStatus.DISPROVEN
+    assert by_name["withdraw_buggy"].counterexamples[0].inputs == {"balance": 0, "amount": 1}
+    assert by_name["withdraw_fixed"].status == VerificationStatus.VERIFIED
+
+
 def test_examples_all_match_expected_outcomes():
     expected = {
         "double": VerificationStatus.VERIFIED,
