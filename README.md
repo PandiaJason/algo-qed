@@ -81,6 +81,8 @@ print(verify(withdraw))
 
 Run it locally: `python examples/wallet_withdraw.py`
 
+> **Why tests missed it:** The two unit tests only check the *happy path* (where `amount <= balance`). They never enter the `amount > balance` branch, so a subtle `return balance - 1` bug ships with green CI. **ALGO(qed)** explores *every* branch mathematically and immediately finds `balance = 0, amount = 1 → -1`.
+
 ---
 
 ## Installation
