@@ -380,6 +380,7 @@ Unannotated loops are bounded and reported as `BOUNDED_VERIFIED` — never `VERI
 - [Semantic Specification](docs/semantics.md) — formal rules and soundness limits
 - [Security & Trusted Computing Base](docs/security_and_tcb.md) — threat model, sandbox, and TCB
 - [Capability Matrix](docs/capability_matrix.md) — implemented vs planned features
+- [AGENTS.md](AGENTS.md) — drop-in instructions for AI coding agents (Claude Code, Cursor, Codex, Antigravity)
 - [Changelog](CHANGELOG.md) — release history
 
 ## Development
