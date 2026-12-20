@@ -23,7 +23,8 @@ from algo_qed.semantics.python_semantics import (
 
 def test_real_go_frontend_and_int32_overflow_detection():
     go_file = Path(__file__).resolve().parent.parent / "examples" / "go_math.go"
-    reports = verify_file(go_file)
+    # With strict overflow-prevention mode, signed int32 overflow is caught directly
+    reports = verify_file(go_file, overflow_mode="strict")
     by_name = {r.function_name: r for r in reports}
 
     assert by_name["DoubleSafe"].status == VerificationStatus.VERIFIED
@@ -31,6 +32,10 @@ def test_real_go_frontend_and_int32_overflow_detection():
     assert by_name["DoubleOverflowBug"].status == VerificationStatus.DISPROVEN
     assert by_name["DoubleOverflowBug"].counterexamples[0].inputs["x"] >= 1073741824
     assert by_name["DivUnsafe"].status == VerificationStatus.DISPROVEN
+
+    # Under exact Go spec (overflow_mode="auto" -> wrap), signed wraparound is defined (not UB)
+    auto_reports = {r.function_name: r for r in verify_file(go_file, overflow_mode="auto")}
+    assert auto_reports["DoubleOverflowBug"].status == VerificationStatus.VERIFIED
 
 
 def test_ieee754_float64_catches_rounding_discrepancy():

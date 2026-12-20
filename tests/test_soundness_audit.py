@@ -248,7 +248,8 @@ func UCompareHighBit(a uint32) bool {
 }
 '''
     mod = GoFrontend().parse_source(go_src)
-    verifier = Verifier(confirm_counterexamples=False)
+    from algo_qed.symbolic import SymbolicLimits
+    verifier = Verifier(confirm_counterexamples=False, limits=SymbolicLimits(overflow_mode="strict"))
     by_name = {fn.name: verifier.verify_function(fn) for fn in mod.functions}
 
     assert by_name["UAddSafe"].status == VerificationStatus.VERIFIED

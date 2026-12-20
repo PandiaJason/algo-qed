@@ -316,6 +316,25 @@ class SymbolicEngine:
         # If UNKNOWN or ERROR, conservatively treat as feasible to preserve soundness
         return res.status != SolverStatus.UNSAT
 
+    def _should_check_signed_overflow(self) -> bool:
+        """True iff signed fixed-width overflow should emit a safety failure.
+
+        Language-accurate defaults under overflow_mode="auto":
+          - C++: signed overflow is Undefined Behaviour -> ALWAYS checked.
+          - Go:  signed overflow is defined two's-complement wraparound -> NOT UB
+                 (unless overflow_mode="strict" is opted into).
+        """
+        mode = self.limits.overflow_mode
+        if mode in ("ub", "strict"):
+            return True
+        if mode == "wrap":
+            return False
+        # "auto": check language spec
+        lang = self._current_func.language if self._current_func else ""
+        if lang == "go":
+            return False
+        return True
+
     def _is_unsigned_expr(self, expr: IRExpr, state: SymbolicState) -> bool:
         """True iff `expr` represents a fixed-width unsigned integer."""
         if isinstance(expr.ir_type, IntType) and expr.ir_type.bit_width is not None and not expr.ir_type.signed:
@@ -394,7 +413,7 @@ class SymbolicEngine:
                 if z3.is_fp(operand):
                     return z3.fpNeg(operand)
                 if z3.is_bv(operand) and not self._is_unsigned_expr(expr.operand, state):
-                    if emit_safety:
+                    if emit_safety and self._should_check_signed_overflow():
                         bits = operand.sort().size()
                         min_signed = z3.BitVecVal(1 << (bits - 1), bits)
                         self._check_implication(
@@ -458,8 +477,13 @@ class SymbolicEngine:
                     left = z3.BitVecVal(int(str(left)), bv_sort.size()) if z3.is_int_value(left) else z3.Int2BV(left, bv_sort.size())
                 if not z3.is_bv(right):
                     right = z3.BitVecVal(int(str(right)), bv_sort.size()) if z3.is_int_value(right) else z3.Int2BV(right, bv_sort.size())
+                check_overflow = (
+                    (self.limits.overflow_mode == "strict")
+                    if is_unsigned
+                    else self._should_check_signed_overflow()
+                )
                 if expr.op == "+":
-                    if emit_safety:
+                    if emit_safety and check_overflow:
                         no_ov = (
                             z3.BVAddNoOverflow(left, right, False)
                             if is_unsigned
@@ -476,7 +500,7 @@ class SymbolicEngine:
                         )
                     return left + right
                 if expr.op == "-":
-                    if emit_safety:
+                    if emit_safety and check_overflow:
                         no_ov = (
                             z3.BVSubNoUnderflow(left, right, False)
                             if is_unsigned
@@ -493,7 +517,7 @@ class SymbolicEngine:
                         )
                     return left - right
                 if expr.op == "*":
-                    if emit_safety:
+                    if emit_safety and check_overflow:
                         no_ov = (
                             z3.BVMulNoOverflow(left, right, False)
                             if is_unsigned
@@ -520,7 +544,7 @@ class SymbolicEngine:
                             expr.location,
                             f"{expr.right.pretty()} != 0 (division by zero)",
                         )
-                        if not is_unsigned:
+                        if not is_unsigned and self._should_check_signed_overflow():
                             min_signed = z3.BitVecVal(1 << (bits - 1), bits)
                             neg_one = z3.BitVecVal(-1, bits)
                             self._check_implication(
@@ -543,7 +567,7 @@ class SymbolicEngine:
                             expr.location,
                             f"{expr.right.pretty()} != 0 (modulo by zero)",
                         )
-                        if not is_unsigned:
+                        if not is_unsigned and self._should_check_signed_overflow():
                             min_signed = z3.BitVecVal(1 << (bits - 1), bits)
                             neg_one = z3.BitVecVal(-1, bits)
                             self._check_implication(

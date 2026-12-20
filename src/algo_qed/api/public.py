@@ -29,6 +29,7 @@ def _make_verifier(
     export_smtlib: bool = False,
     confirm_counterexamples: bool = True,
     float_mode: str = "real",
+    overflow_mode: str = "auto",
 ) -> Verifier:
     limits = SymbolicLimits(
         max_paths=max_paths,
@@ -36,6 +37,7 @@ def _make_verifier(
         max_recursion_depth=max_recursion_depth,
         solver_timeout_ms=timeout_ms,
         float_mode=float_mode,
+        overflow_mode=overflow_mode,
     )
     return Verifier(
         solver_name=solver,
@@ -234,6 +236,7 @@ def verify_file(
     export_smtlib: bool = False,
     confirm_counterexamples: bool = True,
     float_mode: str = "real",
+    overflow_mode: str = "auto",
 ) -> list[VerificationReport]:
     """Verify all contracted functions (or a named function) in a Python or Go source file."""
     resolved = validate_source_file(path)
@@ -247,6 +250,7 @@ def verify_file(
             timeout_ms=timeout_ms,
             export_smtlib=export_smtlib,
             float_mode=float_mode,
+            overflow_mode=overflow_mode,
         )
     if resolved.suffix in (".cpp", ".cc", ".cxx", ".hpp"):
         return verify_cpp_source(
@@ -257,6 +261,7 @@ def verify_file(
             timeout_ms=timeout_ms,
             export_smtlib=export_smtlib,
             float_mode=float_mode,
+            overflow_mode=overflow_mode,
         )
     return verify_source(
         source,
@@ -282,6 +287,7 @@ def verify_go_source(
     timeout_ms: int = 10_000,
     export_smtlib: bool = False,
     float_mode: str = "real",
+    overflow_mode: str = "auto",
 ) -> list[VerificationReport]:
     """Parse and formally verify Go source code using Go's `go/parser` and Z3 bit-vectors."""
     from algo_qed.frontends.go import GoFrontend
@@ -323,6 +329,7 @@ def verify_go_source(
         export_smtlib=export_smtlib,
         confirm_counterexamples=False,
         float_mode=float_mode,
+        overflow_mode=overflow_mode,
     )
     known = {fn.name: fn for fn in module.functions}
     return [verifier.verify_function(fn, known_functions=known) for fn in selected]
@@ -337,6 +344,7 @@ def verify_cpp_source(
     timeout_ms: int = 10_000,
     export_smtlib: bool = False,
     float_mode: str = "real",
+    overflow_mode: str = "auto",
 ) -> list[VerificationReport]:
     """Parse and formally verify C++ source code using Clang JSON AST and Z3 bit-vectors."""
     from algo_qed.frontends.cpp import CppFrontend
@@ -378,6 +386,7 @@ def verify_cpp_source(
         export_smtlib=export_smtlib,
         confirm_counterexamples=False,
         float_mode=float_mode,
+        overflow_mode=overflow_mode,
     )
     known = {fn.name: fn for fn in module.functions}
     return [verifier.verify_function(fn, known_functions=known) for fn in selected]

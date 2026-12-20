@@ -1,0 +1,35 @@
+name: "ALGO(qed) Formal Verification"
+description: "Formally verify Python, Go, or C++ contracts with Z3 using ALGO(qed)."
+inputs:
+  target:
+    description: "Path to a source file or directory to verify."
+    required: true
+  function:
+    description: "Optional single function name to verify."
+    required: false
+    default: ""
+  overflow-mode:
+    description: "Overflow semantics: auto (C++=ub, Go=wrap), ub, wrap, or strict."
+    required: false
+    default: "auto"
+  float-mode:
+    description: "Floating-point theory: real or ieee754."
+    required: false
+    default: "real"
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install ALGO(qed)
+      shell: bash
+      run: pip install "${{ github.action_path }}"
+    - name: Run ALGO(qed)
+      shell: bash
+      run: |
+        ARGS=("verify" "${{ inputs.target }}" "--overflow-mode" "${{ inputs.overflow-mode }}" "--float-mode" "${{ inputs.float-mode }}")
+        if [ -n "${{ inputs.function }}" ]; then
+          ARGS+=("--function" "${{ inputs.function }}")
+        fi
+        algo-qed "${ARGS[@]}"

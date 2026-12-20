@@ -20,6 +20,7 @@ class SymbolicLimits:
     solver_timeout_ms: int = 10_000
     max_memory_mb: int = 512
     float_mode: str = "real"  # "real" | "ieee754"
+    overflow_mode: str = "auto"  # "auto" (C++=ub, Go=wrap) | "ub" | "wrap" | "strict"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -29,4 +30,5 @@ class SymbolicLimits:
             "solver_timeout_ms": self.solver_timeout_ms,
             "max_memory_mb": self.max_memory_mb,
             "float_mode": self.float_mode,
+            "overflow_mode": self.overflow_mode,
         }

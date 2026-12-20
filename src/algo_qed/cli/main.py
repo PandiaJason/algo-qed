@@ -60,6 +60,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
                 export_smtlib=args.export_smtlib or args.check_proofs,
                 confirm_counterexamples=not args.no_replay,
                 float_mode=args.float_mode,
+                overflow_mode=args.overflow_mode,
             )
     except ALGOQedError as exc:
         print(f"ALGO(qed) error: {exc}", file=sys.stderr)
@@ -204,6 +205,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_verify.add_argument(
         "--float-mode", choices=("real", "ieee754"), default="real", help="Floating-point theory."
+    )
+    p_verify.add_argument(
+        "--overflow-mode",
+        choices=("auto", "ub", "wrap", "strict"),
+        default="auto",
+        help="Fixed-width overflow semantics: auto (C++=ub, Go=wrap), ub, wrap, or strict.",
     )
     p_verify.add_argument(
         "--check-proofs", action="store_true", help="Extract and structurally check Z3 proof DAGs."
