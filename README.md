@@ -22,6 +22,8 @@ A wallet withdrawal function should never return a negative balance.
 
 ### 1. Manual Code (with unit tests)
 
+A human writes the function and adds two quick tests. Both tests only cover the *happy path* (`amount <= balance`), so the `amount > balance` branch is never actually checked.
+
 ```python
 def withdraw(balance: int, amount: int) -> int:
     if amount <= balance:
@@ -33,6 +35,8 @@ assert withdraw(50, 50) == 0
 ```
 
 ### 2. AI-Generated Code (passes the same tests, has a bug)
+
+An AI writes a plausible version that accidentally returns `balance - 1` when `amount > balance`. Because the unit tests only cover `amount <= balance`, **both tests still pass** — and a bug ships.
 
 ```python
 def withdraw(balance: int, amount: int) -> int:
@@ -65,6 +69,8 @@ Reproduction:    CONFIRMED
 ```
 
 ### 3. ALGO(qed) Code (catches the bug & proves the fix)
+
+You declare the rules once (`@requires` for valid inputs, `@ensures` for guaranteed output). Z3 checks **every branch and every possible input** — catching `balance = 0, amount = 1 -> -1` in the buggy version and proving the fixed version holds for all `balance >= 0, amount >= 0`.
 
 ```python
 from algo_qed import requires, ensures, verify
