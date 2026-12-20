@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to ALGO(qed) will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-20
+
+### Added
+- Core formal verification engine (`algo_qed`) backed by Z3.
+- Safe, restricted contract specification parser (zero `eval()`/`exec()`):
+  - `@requires`, `@ensures`, `@invariant`, `@decreases`, `@modifies`, `@raises`, `@contract`, `qed_assert`.
+  - Contract expressions: `old(...)`, `forall(...)`, `exists(...)`, arithmetic, comparisons, boolean logic, `len(...)`, indexing, slicing, arithmetic helpers.
+- Static AST-based contract extraction so untrusted Python source files are never imported or executed during parsing/verification.
+- Universal typed intermediate representation (`algo_qed.ir`) preserving source locations and language-specific semantic distinctions.
+- Python AST frontend translator supporting integers (arbitrary-precision), booleans, floats (real/IEEE 754 caveat documented), strings, lists, tuples, dicts, sets (subset), assignments, augmented assignments, branches, loops, assertions, function calls, recursion, simple classes/attributes, and exceptions.
+- Explicit Python semantics helpers: floor division (`//`), Python modulo (`%`), negative indexing, division-by-zero safety, bounds checks, short-circuit boolean logic.
+- Z3 SMT backend with SMT-LIB2 export, configurable timeouts, model extraction, and uncertainty preservation (`UNSAT`, `SAT`, `UNKNOWN`, `ERROR`).
+- Path-sensitive symbolic execution engine supporting:
+  - Precondition satisfiability (vacuity detection).
+  - Postcondition verification (`P ∧ I ∧ ¬Q`).
+  - Runtime safety obligations (division/modulo by zero, sequence bounds).
+  - Inductive loop verification (invariant initialization, preservation, exit correctness, and well-founded termination via `@decreases`).
+  - Bounded loop exploration explicitly reported as `BOUNDED_VERIFIED`.
+  - Function contract composition at call sites.
+  - Configurable path, loop-unroll, recursion-depth, and solver-time limits.
+- Counterexample engine with isolated subprocess concrete replay and explicit confirmed vs abstract reporting.
+- Machine-readable proof artifacts with SHA-256 source/specification hashes, solver version, verification conditions, and SMT-LIB2 export.
+- Human-readable and JSON reporting formatters.
+- `algo-qed` CLI supporting `verify`, `explain`, `replay`, `capabilities`, and `version`.
+- ALGO(n) integration helper (`VerificationGate`).
+- Real verification examples for ALGO(shell), ALGO(git), ALGO(cache), ALGO(queue), and ALGO(limiter).
+- Comprehensive test suite and benchmark suite.
+- Documentation covering architecture, semantics, security, trusted computing base (TCB), API, and capability matrix.
