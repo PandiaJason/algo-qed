@@ -59,6 +59,24 @@ Termination                  PROVEN
 Overall status: VERIFIED ∎
 ```
 
+### 6 Functions That Pass Unit Tests — Broken Mathematically
+
+```bash
+python examples/ai_bugs_tests_miss.py
+```
+
+```text
+Happy-path unit tests: 7/7 PASSED ✓
+Now asking ALGO(qed) to prove all 6 functions for ALL inputs...
+
+  cache_insert     -> DISPROVEN  counterexample={'size': 1, 'capacity': 1}
+  cd_parent        -> DISPROVEN  counterexample={'depth': 0}
+  avg_floor        -> DISPROVEN  counterexample={'total': 0, 'count': 0}
+  clamp_typo       -> DISPROVEN  counterexample={'x': -1, 'lo': 0, 'hi': 0}
+  rare_backdoor    -> DISPROVEN  counterexample={'x': 987654321012345}
+  first_char       -> DISPROVEN  counterexample={'s': ''}
+```
+
 ### Bugs Tests Often Miss
 
 ```bash
