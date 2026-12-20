@@ -28,6 +28,39 @@ You attach short rules to a function (`@requires` for valid inputs, `@ensures` f
   <img src="docs/demo.svg?v=4" alt="ALGO(qed) catching 6 bugs that pass unit tests" width="100%"/>
 </p>
 
+## Example: Manual vs AI vs ALGO(qed)
+
+A wallet withdrawal function should never return a negative balance. Both happy-path unit tests (`withdraw(100, 30) == 70`, `withdraw(50, 50) == 0`) pass on the buggy AI code below — **ALGO(qed)** catches it immediately and proves the fix for all non-negative inputs:
+
+```python
+# 1. Manual tests only check a few cases
+assert withdraw(100, 30) == 70
+assert withdraw(50, 50) == 0
+
+# 2. Buggy AI-generated code (passes both tests above!)
+def withdraw(balance: int, amount: int) -> int:
+    if amount <= balance:
+        return balance - amount
+    return balance - amount  # bug: still subtracts when amount > balance
+
+# 3. With ALGO(qed) contracts
+from algo_qed import requires, ensures, verify
+
+@requires("balance >= 0")
+@requires("amount >= 0")
+@ensures("result >= 0")
+@ensures("result == balance - amount if amount <= balance else result == balance")
+def withdraw(balance: int, amount: int) -> int:
+    if amount <= balance:
+        return balance - amount
+    return balance  # fix
+```
+
+| Version | Output |
+|---|---|
+| Buggy code | `DISPROVEN` — `balance = 0, amount = 1` → `Actual result: -1` (`CONFIRMED`) |
+| Fixed code | `VERIFIED ∎` — proven for all `balance >= 0, amount >= 0` |
+
 ---
 
 ## Installation
