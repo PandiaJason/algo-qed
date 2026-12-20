@@ -20,9 +20,9 @@ Unit tests only check the few inputs you thought to write. Edge cases (`count ==
 
 A wallet withdrawal function should never return a negative balance.
 
-### 1. Manual Code (with unit tests)
+### 1. Manual Code (with unit tests + output)
 
-A human writes the function and adds two quick tests. Both tests only cover the *happy path* (`amount <= balance`), so the `amount > balance` branch is never actually checked.
+A human writes the function and adds two quick tests. Both tests only cover the *happy path* (`amount <= balance`), so the `amount > balance` branch is never checked.
 
 ```python
 def withdraw(balance: int, amount: int) -> int:
@@ -32,11 +32,16 @@ def withdraw(balance: int, amount: int) -> int:
 
 assert withdraw(100, 30) == 70
 assert withdraw(50, 50) == 0
+print("Manual tests PASSED!")
 ```
 
-### 2. AI-Generated Code (passes the same tests, has a bug)
+```text
+Manual tests PASSED!
+```
 
-An AI writes a plausible version that accidentally returns `balance - 1` when `amount > balance`. Because the unit tests only cover `amount <= balance`, **both tests still pass** — and a bug ships.
+### 2. AI-Generated Code (with unit tests + output)
+
+An AI writes a plausible version that accidentally returns `balance - 1` when `amount > balance`. Because the unit tests only cover `amount <= balance`, **both tests still pass** — and the bug ships.
 
 ```python
 def withdraw(balance: int, amount: int) -> int:
@@ -46,14 +51,40 @@ def withdraw(balance: int, amount: int) -> int:
 
 assert withdraw(100, 30) == 70
 assert withdraw(50, 50) == 0
+print("AI tests PASSED!")
 ```
 
-Running ALGO(qed) on the buggy code:
+```text
+AI tests PASSED!
+```
+
+### 3. Same AI-Generated Code — Checked by ALGO(qed)
+
+Adding `@requires` / `@ensures` lets Z3 check **every branch and every possible input**. Even though the unit tests still pass, ALGO(qed) catches `balance = 0, amount = 1 -> -1` immediately.
+
+```python
+from algo_qed import requires, ensures, verify
+
+@requires("balance >= 0")
+@requires("amount >= 0")
+@ensures("result >= 0")
+def withdraw(balance: int, amount: int) -> int:
+    if amount <= balance:
+        return balance - amount
+    return balance - 1  # bug
+
+assert withdraw(100, 30) == 70
+assert withdraw(50, 50) == 0
+print("Unit tests PASSED!")
+
+print(verify(withdraw))
+```
 
 ```text
+Unit tests PASSED!
 ALGO(qed)
 ────────────────────────────────
-Function: withdraw_buggy
+Function: withdraw
 
 Status: DISPROVEN
 
@@ -68,12 +99,12 @@ Actual result:   -1
 Reproduction:    CONFIRMED
 ```
 
-### 3. ALGO(qed) Code (catches the bug & proves the fix)
+### 4. With vs Without `import algo_qed`
 
-You declare the rules once (`@requires` for valid inputs, `@ensures` for guaranteed output). Z3 checks **every branch and every possible input** — catching `balance = 0, amount = 1 -> -1` in the buggy version and proving the fixed version holds for all `balance >= 0, amount >= 0`.
+**With `import algo_qed`** (inside Python or `pytest`, proving the fixed version):
 
 ```python
-from algo_qed import requires, ensures, verify
+from algo_qed import requires, ensures, verify, VerificationStatus
 
 @requires("balance >= 0")
 @requires("amount >= 0")
@@ -84,31 +115,27 @@ def withdraw(balance: int, amount: int) -> int:
         return balance - amount
     return balance
 
-print(verify(withdraw))
+report = verify(withdraw)
+assert report.status == VerificationStatus.VERIFIED
+print(report)  # Overall status: VERIFIED ∎
 ```
 
-```text
-ALGO(qed)
-────────────────────────────────
-Function: withdraw_fixed
+**Without `import algo_qed`** (CLI static check — never imports or runs the file):
 
-Precondition satisfiability  PASS
-Postcondition                PROVEN
-Runtime safety               PROVEN
-Termination                  PROVEN
-
-Overall status: VERIFIED ∎
+```python
+# legacy.py (no import algo_qed!)
+def split_bill(total: int, people: int) -> int:
+    return total // people
 ```
 
-| Version | Result |
-|---|---|
-| Manual unit tests | `withdraw(100, 30) == 70`, `withdraw(50, 50) == 0` → **both pass** |
-| Buggy AI code | `DISPROVEN` — `withdraw(0, 1) = -1` (`CONFIRMED` in sandbox) |
-| Fixed ALGO(qed) code | `VERIFIED ∎` — proven for all `balance >= 0, amount >= 0` |
+```bash
+algo-qed verify legacy.py --function split_bill
+# -> DISPROVEN (catches people = 0 division by zero)
+```
 
-Run it locally: `python examples/wallet_withdraw.py`
+Run the full walkthrough locally: `python examples/wallet_withdraw.py`
 
-> **Why tests missed it:** The two unit tests only check the *happy path* (where `amount <= balance`). They never enter the `amount > balance` branch, so a subtle `return balance - 1` bug ships with green CI. **ALGO(qed)** explores *every* branch mathematically and immediately finds `balance = 0, amount = 1 → -1`.
+> **Why tests missed it:** The two unit tests only check the *happy path* (`amount <= balance`). They never enter the `amount > balance` branch, so a subtle `return balance - 1` bug ships with green CI. **ALGO(qed)** checks every branch mathematically and finds `balance = 0, amount = 1 → -1`.
 
 ---
 
