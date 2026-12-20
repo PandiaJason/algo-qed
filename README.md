@@ -196,10 +196,9 @@ pytest -v
 
 Report soundness bugs (any case where an incorrect program is reported as `VERIFIED`) using the *Soundness Bug* issue template. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
-## Related Projects
+## Inspiration
 
-- [OwnedC](https://github.com/PandiaJason/OwnedC) — Ownership verification and RAII for standard C.
-- [qi-sort](https://github.com/PandiaJason/qi-sort) — L1-bound radix sorting family for modern CPUs.
+ALGO(qed) draws inspiration from the formal verification principles of [Rattle](https://github.com/anthropics/rattle), Dafny, Verus, and Gobra, while keeping its own architecture focused on verifying existing languages backed by Z3.
 
 ## License
 
