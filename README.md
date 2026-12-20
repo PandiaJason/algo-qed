@@ -35,6 +35,8 @@ assert withdraw(50, 50) == 0
 print("Manual tests PASSED!")
 ```
 
+**Output:**
+
 ```text
 Manual tests PASSED!
 ```
@@ -53,6 +55,8 @@ assert withdraw(100, 30) == 70
 assert withdraw(50, 50) == 0
 print("AI tests PASSED!")
 ```
+
+**Output:**
 
 ```text
 AI tests PASSED!
@@ -79,6 +83,8 @@ print("Unit tests PASSED!")
 
 print(verify(withdraw))
 ```
+
+**Output:**
 
 ```text
 Unit tests PASSED!
