@@ -34,5 +34,8 @@ jobs:
       - name: Verify Go example CLI
         run: algo-qed verify examples/go_math.go --function DoubleSafe
 
+      - name: Verify C++ example CLI
+        run: algo-qed verify examples/cpp_math.cpp --function double_safe
+
       - name: Validate minimal machine-code equivalence
         run: algo-qed validate-asm examples/double.py --function double

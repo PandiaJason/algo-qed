@@ -1,5 +1,7 @@
 # ALGO(qed) ∎
 
+![CI](https://github.com/PandiaJason/algo-qed/actions/workflows/ci.yml/badge.svg)
+
 **Quod Erat Demonstrandum** — *Beyond testing. Towards proof.*
 
 ALGO(qed) is a deterministic, AI-independent formal software verification engine backed by Z3.

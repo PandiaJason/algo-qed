@@ -589,12 +589,23 @@ class SymbolicEngine:
             raise UnsupportedSyntaxError(f"Unsupported binary operator '{expr.op}'", expr.location)
 
         if isinstance(expr, BoolOp):
-            # Python short-circuit semantics for boolean formulas
+            # Exact Python short-circuit semantics: each subsequent operand is only
+            # evaluated when prior operands have not short-circuited.
             if expr.op == "and":
-                parts = [py_to_bool(self._eval_expr(v, state, emit_safety, in_old)) for v in expr.values]
+                parts: list[z3.BoolRef] = []
+                sc_state = state.clone()
+                for v in expr.values:
+                    pv = py_to_bool(self._eval_expr(v, sc_state, emit_safety, in_old))
+                    parts.append(pv)
+                    sc_state.path_conditions.append(pv)
                 return z3.And(*parts) if len(parts) > 1 else parts[0]
             if expr.op == "or":
-                parts = [py_to_bool(self._eval_expr(v, state, emit_safety, in_old)) for v in expr.values]
+                parts = []
+                sc_state = state.clone()
+                for v in expr.values:
+                    pv = py_to_bool(self._eval_expr(v, sc_state, emit_safety, in_old))
+                    parts.append(pv)
+                    sc_state.path_conditions.append(z3.Not(pv))
                 return z3.Or(*parts) if len(parts) > 1 else parts[0]
 
         if isinstance(expr, Implies):

@@ -131,14 +131,20 @@ def _cmd_validate_asm(args: argparse.Namespace) -> int:
     return 0 if res.equivalent else 1
 
 
+def _cmd_mcp(_args: argparse.Namespace) -> int:
+    from algo_qed.mcp_server import serve_stdio
+
+    return serve_stdio()
+
+
 def _cmd_capabilities(_args: argparse.Namespace) -> int:
     caps = {
         "product": PRODUCT_NAME,
         "version": __version__,
         "frontends": {
-            "python": "IMPLEMENTED (safe AST subset + optional IEEE 754 float64 mode)",
-            "go": "IMPLEMENTED (go/parser + fixed-width bit-vector overflow checks)",
-            "cpp": "PLANNED (Phase 3)",
+            "python": "IMPLEMENTED (safe AST subset + short-circuit safety + optional IEEE 754 float64 mode)",
+            "go": "IMPLEMENTED (go/parser + signed/unsigned fixed-width bit-vector overflow checks)",
+            "cpp": "IMPLEMENTED (Clang JSON AST + signed/unsigned fixed-width bit-vector overflow checks)",
         },
         "solvers": {
             "z3": "IMPLEMENTED (primary backend, SMT-LIB2 export, proof DAG extraction)",
@@ -148,7 +154,8 @@ def _cmd_capabilities(_args: argparse.Namespace) -> int:
             "preconditions_and_vacuity_check": "IMPLEMENTED",
             "postconditions": "IMPLEMENTED",
             "runtime_safety_div_mod_bounds": "IMPLEMENTED",
-            "fixed_width_integer_overflow": "IMPLEMENTED (Go bit-vectors)",
+            "short_circuit_safety_guards": "IMPLEMENTED",
+            "fixed_width_integer_overflow": "IMPLEMENTED (Go + C++ signed & unsigned bit-vectors)",
             "ieee754_float64_mode": "IMPLEMENTED (opt-in --float-mode ieee754)",
             "inductive_loop_invariants": "IMPLEMENTED",
             "bounded_loop_unrolling": "IMPLEMENTED (explicitly BOUNDED_VERIFIED)",
@@ -160,6 +167,7 @@ def _cmd_capabilities(_args: argparse.Namespace) -> int:
             "smtlib2_export": "IMPLEMENTED",
             "proof_dag_structural_checker": "IMPLEMENTED (explicitly reports trusted rules)",
             "minimal_machine_code_translation_validator": "IMPLEMENTED (restricted 64-bit register ISA)",
+            "mcp_stdio_server": "IMPLEMENTED (algo-qed mcp)",
         },
     }
     print(json.dumps(caps, indent=2))
@@ -222,6 +230,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_caps = sub.add_parser("capabilities", help="Display implemented vs planned capabilities.")
     p_caps.set_defaults(func=_cmd_capabilities)
+
+    p_mcp = sub.add_parser("mcp", help="Run the ALGO(qed) stdio MCP server (JSON-RPC 2.0).")
+    p_mcp.set_defaults(func=_cmd_mcp)
 
     return parser
 

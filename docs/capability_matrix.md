@@ -7,7 +7,7 @@
 | Arbitrary-precision integer arithmetic (`+`, `-`, `*`, `//`, `%`, `/`, small `**`) | **IMPLEMENTED** | Exact Python floor div and modulo semantics |
 | Precondition satisfiability (vacuity detection) | **IMPLEMENTED** | Contradictory preconditions return `INVALID_CONTRACT` |
 | Postcondition verification (`P ∧ I ∧ ¬Q`) | **IMPLEMENTED** | Backed by Z3 |
-| Runtime safety (div/mod by zero, sequence bounds) | **IMPLEMENTED** | Handles negative indexing |
+| Runtime safety (div/mod by zero, sequence bounds) | **IMPLEMENTED** | Handles negative indexing & short-circuit `and`/`or` guards |
 | Inductive loop verification (`invariant`) | **IMPLEMENTED** | Init, preservation, exit continuation |
 | Bounded loop unrolling | **IMPLEMENTED** | Explicitly reported as `BOUNDED_VERIFIED` |
 | Termination proofs (`@decreases` / `decreases`) | **IMPLEMENTED** | Loops and recursive functions |
@@ -18,13 +18,13 @@
 | Strings & sequences (concat, `len`, index, slice, `startswith`/`endswith`) | **IMPLEMENTED** | Via Z3 `StringSort` / `SeqSort` |
 | Isolated counterexample replay | **IMPLEMENTED** | `python -I -S` subprocess with limits |
 | Proof artifacts & SMT-LIB2 export | **IMPLEMENTED** | SHA-256 hashes, solver version, reproducible output |
-| CLI (`verify`, `explain`, `replay`, `capabilities`) | **IMPLEMENTED** | CI/CD exit codes, text & JSON output |
+| CLI (`verify`, `explain`, `replay`, `validate-asm`, `mcp`, `capabilities`) | **IMPLEMENTED** | CI/CD exit codes, text & JSON output, stdio MCP server |
 | ALGO(n) `VerificationGate` | **IMPLEMENTED** | Separates tests from formal proof |
 | Floating-point IEEE 754 rounding/NaN/Inf | **IMPLEMENTED (opt-in)** | `--float-mode ieee754` uses Z3 `Float64` + `RNE` rounding |
 | Arbitrary dicts, sets, comprehensions, `try`/`except`, `async`, generators | **UNSUPPORTED** | Explicitly emits `UNSUPPORTED` |
 | Complex mutable heap aliasing | **UNSUPPORTED** | Not yet modeled |
-| Go frontend | **IMPLEMENTED (subset)** | Real `go/parser` + fixed-width bit-vector overflow & div-by-zero checks |
-| C++ frontend | **PLANNED (Phase 3)** | Raises `UnsupportedSyntaxError` |
+| Go frontend | **IMPLEMENTED (subset)** | Real `go/parser` + signed/unsigned fixed-width bit-vector overflow checks |
+| C++ frontend | **IMPLEMENTED (subset)** | Real Clang JSON AST (`-Xclang -ast-dump=json`) + signed/unsigned overflow UB checks |
 | cvc5 solver backend | **PLANNED (Phase 4)** | Raises `BackendUnavailableError` |
 | Proof DAG structural checker | **IMPLEMENTED (partial TCB)** | Checks Z3 proof DAGs (`mp`, `trans`, `symm`, `asserted`, root `false`); reports `trusted_rules` explicitly |
 | Machine-code translation validator | **IMPLEMENTED (subset)** | Minimal 64-bit register ISA (`MOV/ADD/SUB/IMUL/NEG/CMP/J*/RET`) proven equivalent or divergent via Z3 |

@@ -248,6 +248,16 @@ def verify_file(
             export_smtlib=export_smtlib,
             float_mode=float_mode,
         )
+    if resolved.suffix in (".cpp", ".cc", ".cxx", ".hpp"):
+        return verify_cpp_source(
+            source,
+            function=function,
+            file_path=str(resolved),
+            solver=solver,
+            timeout_ms=timeout_ms,
+            export_smtlib=export_smtlib,
+            float_mode=float_mode,
+        )
     return verify_source(
         source,
         function=function,
@@ -304,6 +314,61 @@ def verify_go_source(
                 language="go",
                 file_path=file_path,
                 error_message=f"Go function '{function}' not found in {file_path}",
+            )
+        ]
+
+    verifier = _make_verifier(
+        solver=solver,
+        timeout_ms=timeout_ms,
+        export_smtlib=export_smtlib,
+        confirm_counterexamples=False,
+        float_mode=float_mode,
+    )
+    known = {fn.name: fn for fn in module.functions}
+    return [verifier.verify_function(fn, known_functions=known) for fn in selected]
+
+
+def verify_cpp_source(
+    source: str,
+    *,
+    function: str | None = None,
+    file_path: str = "<string>.cpp",
+    solver: str = "z3",
+    timeout_ms: int = 10_000,
+    export_smtlib: bool = False,
+    float_mode: str = "real",
+) -> list[VerificationReport]:
+    """Parse and formally verify C++ source code using Clang JSON AST and Z3 bit-vectors."""
+    from algo_qed.frontends.cpp import CppFrontend
+
+    frontend = CppFrontend()
+    try:
+        module = frontend.parse_source(source, file_path=file_path)
+    except Exception as exc:
+        return [
+            VerificationReport(
+                function_name=function or "<cpp_module>",
+                status=VerificationStatus.UNSUPPORTED,
+                language="cpp",
+                file_path=file_path,
+                error_message=str(exc),
+            )
+        ]
+
+    selected = [
+        fn
+        for fn in module.functions
+        if (function is None or fn.name == function)
+        and (function is not None or fn.contract.requires or fn.contract.ensures)
+    ]
+    if function is not None and not selected:
+        return [
+            VerificationReport(
+                function_name=function,
+                status=VerificationStatus.ERROR,
+                language="cpp",
+                file_path=file_path,
+                error_message=f"C++ function '{function}' not found in {file_path}",
             )
         ]
 
