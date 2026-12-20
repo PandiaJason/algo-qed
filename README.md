@@ -56,6 +56,26 @@ assert withdraw(100, 30) == 70
 assert withdraw(50, 50) == 0
 ```
 
+Running ALGO(qed) on the buggy code:
+
+```text
+ALGO(qed)
+────────────────────────────────
+Function: withdraw_buggy
+
+Status: DISPROVEN
+
+Violated contract:
+    result >= 0
+
+Counterexample:
+    balance = 0
+    amount = 1
+Actual result:   -1
+
+Reproduction:    CONFIRMED
+```
+
 ### 3. ALGO(qed) Code (catches the bug & proves the fix)
 
 ```python
@@ -71,6 +91,19 @@ def withdraw(balance: int, amount: int) -> int:
     return balance
 
 print(verify(withdraw))
+```
+
+```text
+ALGO(qed)
+────────────────────────────────
+Function: withdraw_fixed
+
+Precondition satisfiability  PASS
+Postcondition                PROVEN
+Runtime safety               PROVEN
+Termination                  PROVEN
+
+Overall status: VERIFIED ∎
 ```
 
 | Version | Result |
