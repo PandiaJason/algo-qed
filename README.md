@@ -1,5 +1,5 @@
 <h1 align="center">ALGO(qed) ∎</h1>
-<p align="center"><i>Quod Erat Demonstrandum — Beyond testing. Towards proof.</i></p>
+<p align="center"><i>Check every possible input — not just a few tests.</i></p>
 
 <p align="center">
   <a href="https://github.com/PandiaJason/algo-qed/actions/workflows/ci.yml"><img src="https://github.com/PandiaJason/algo-qed/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
@@ -10,58 +10,77 @@
   <img src="https://img.shields.io/badge/status-experimental-orange.svg" alt="Status"/>
 </p>
 
-<p align="center"><b>Stop hoping unit tests caught the edge case. Formally verify Python, Go, and C++ with Z3 — without rewriting your codebase in a new language.</b></p>
+<p align="center">
+  <b>ALGO(qed) is a free tool that uses math (Z3) to catch bugs in your Python, Go, and C++ code — without learning a new language.</b>
+</p>
 
-<p align="center"><b>AI generates. Humans specify. ALGO(qed) verifies.</b></p>
+<p align="center"><b>AI writes code. You write the rule. ALGO(qed) proves if it's true.</b></p>
 
 ---
 
-## 6 Functions That Pass Unit Tests — Broken Mathematically
+## The Problem (in 10 seconds)
 
-Every function below passes happy-path unit tests cleanly. **ALGO(qed)** checks *all possible inputs* with Z3 and breaks all 6 in under a second:
+Normal unit tests only check the few examples you remember to type (like `x = 2` or `x = 5`).
+
+If your code breaks on `x = 0`, an empty string `""`, `count = 0`, or a giant number like `987654321012345`, **tests pass — and the bug ships.**
+
+**ALGO(qed)** reads your code and asks a math solver (**Z3**):
+> *"Is there ANY input anywhere that can break my rule?"*
+
+- If **NO** → **`VERIFIED ∎`** (proven for every input in the modeled rules)
+- If **YES** → **`DISPROVEN`** (gives you the exact input that breaks your code)
+- If **Unsure / Too big** → **`BOUNDED_VERIFIED`** or **`INCONCLUSIVE`** (never fakes a pass)
+
+---
+
+## See It Catch 6 Bugs That Pass Unit Tests
+
+Every function below passes normal unit tests. ALGO(qed) breaks **all 6** in under a second:
 
 <p align="center">
   <img src="docs/demo.svg?v=4" alt="ALGO(qed) Terminal Demo" width="100%"/>
 </p>
+
+Try it yourself:
 
 ```bash
 pip install algo-qed
 python examples/ai_bugs_tests_miss.py
 ```
 
-No fuzzing. No guessing. No LLM in the verification loop.
+No random fuzzing. No guessing. No AI deciding the answer.
 
 ---
 
-## Architecture
+## How It Works
 
 <p align="center">
   <img src="docs/architecture.svg?v=4" alt="ALGO(qed) Verification Pipeline" width="100%"/>
 </p>
 
-ALGO(qed) is **deterministic and AI-independent**. For every function with precondition `P`, implementation semantics `I`, and postcondition `Q`, it checks satisfiability of `P ∧ I ∧ ¬Q` via **Z3**:
-
-- **`UNSAT`** → **`VERIFIED ∎`** (no counterexample exists within the encoded semantics and assumptions)
-- **`SAT`** → **`DISPROVEN`** (concrete counterexample extracted and replayed in an isolated subprocess)
-- **`UNKNOWN`** → **`INCONCLUSIVE`** (solver uncertainty is always preserved, never turned into a pass)
-- **Contradictory `P`** → **`INVALID_CONTRACT`** (vacuous verification is blocked)
+1. You write your normal code plus a short rule (`@requires` = allowed inputs, `@ensures` = guaranteed output).
+2. ALGO(qed) reads your code **without running it** (safe for untrusted code).
+3. It translates your code into math equations and sends them to **Z3**.
+4. Z3 either proves no bug exists (`VERIFIED ∎`) or hands you a concrete failing input (`DISPROVEN`).
 
 ---
 
 ## Quick Start
 
-### Python
+### 1. Python
 
 ```python
 from algo_qed import requires, ensures, verify
 
-@requires("x >= 0")
-@ensures("result == x * 2")
+@requires("x >= 0")            # input rule: x is 0 or positive
+@ensures("result == x * 2")    # output rule: result must equal x * 2
 def double(x: int) -> int:
     return x * 2
 
 print(verify(double))
 ```
+
+Output:
 
 ```text
 ALGO(qed)
@@ -76,140 +95,147 @@ Termination                  PROVEN
 Overall status: VERIFIED ∎
 ```
 
-### C++ (Undefined Behaviour via Clang JSON AST)
+### 2. C++ (catches crashes & Undefined Behaviour)
 
 ```bash
 algo-qed verify examples/cpp_math.cpp
 ```
 
-Catches **signed 32-bit overflow UB**, **`-INT32_MIN`**, **`INT32_MIN / -1`**, and **`INT32_MIN % -1`**:
+Catches bugs like `x * 2` overflowing a 32-bit `int`, `-INT32_MIN`, and `INT32_MIN / -1`.
 
-```text
-Function: double_overflow_ub
-Status: DISPROVEN
-Violated contract: Integer overflow (signed) in (x * 2)
-Counterexample:    x = 1073741824
-```
-
-### Go (Language-Accurate Wraparound vs Strict Overflow Check)
+### 3. Go (catches overflow & division by zero)
 
 ```bash
-# Default: respects Go's defined two's-complement signed wraparound
+# Exact Go rules (signed integers wrap around in Go)
 algo-qed verify examples/go_math.go
 
-# Opt-in: enforce strict overflow-free guarantees on signed and unsigned ints
+# Extra-strict mode (treat any integer overflow as a bug)
 algo-qed verify examples/go_math.go --overflow-mode strict
 ```
 
-### IEEE 754 `Float64`, Proof DAGs, Machine-Code Validator & MCP Server
+### 4. More Tools Built In
 
 ```bash
-# Catches 0.1 + 0.2 != 0.3 rounding discrepancy under bit-precise Float64
+# Catch floating-point rounding bugs (like 0.1 + 0.2 != 0.3)
 algo-qed verify examples/double.py --float-mode ieee754 --check-proofs
 
-# Compiles a pure-integer subset to a modeled 64-bit ISA and proves equivalence
+# Check that a tiny compiled assembly version matches the Python function
 algo-qed validate-asm examples/double.py --function double
 
-# Zero-dependency stdio MCP server so AI coding agents verify with Z3 deterministically
+# Connect to AI coding agents via MCP (the AI still cannot fake a pass)
 algo-qed mcp
 ```
 
-### GitHub Action
+### 5. Use in GitHub Actions
 
 ```yaml
 - uses: PandiaJason/algo-qed@main
   with:
     target: examples/double.py
-    overflow-mode: auto   # auto (C++=ub, Go=wrap) | ub | wrap | strict
+    overflow-mode: auto   # auto | ub | wrap | strict
     float-mode: real      # real | ieee754
 ```
 
 ---
 
-## Project Status (Honest Maturity Table)
+## What Each Result Means
 
-ALGO(qed) is pre-1.0. We never hide unsupported constructs or un-reproved solver rules.
-
-| Subsystem | Status | Notes |
+| Result | Plain-English Meaning | Exit Code |
 |---|---|---|
-| Python frontend (`ast`) | **Implemented** | Int, bool, str, sequences, branches, calls, loops, exceptions, `old`, `modifies`, quantifiers |
-| Exact Python semantics | **Implemented** | Floor div `//`, divisor-signed `%`, negative indexing, short-circuit `and`/`or` guards |
-| Go frontend (`go/parser`) | **Implemented (subset)** | Fixed-width signed/unsigned bit-vectors; defined wraparound (`auto`) or `strict` overflow check |
-| C++ frontend (Clang JSON AST) | **Implemented (subset)** | Fixed-width signed/unsigned bit-vectors; signed overflow, `-INT_MIN`, `INT_MIN / -1` = UB |
-| IEEE 754 `Float64` mode | **Implemented (opt-in)** | `--float-mode ieee754` via Z3 `FloatingPoint` (`RNE` rounding) |
-| Inductive loops & `@decreases` | **Implemented** | Unannotated loops return **`BOUNDED_VERIFIED`** (never `VERIFIED`) |
-| Counterexample replay | **Implemented** | Isolated `python -I -S` subprocess with timeouts & restricted builtins |
-| Proof DAG structural checker | **Partial** | Checks `asserted`, `mp`, `trans`, `symm`, root `false`; explicitly lists `trusted_rules` |
-| Machine-code validator | **Restricted subset** | 64-bit register ISA (`MOV/ADD/SUB/IMUL/NEG/CMP/J*/RET`); not full x86-64/ARM64 ABI |
-| Stdio MCP server | **Implemented** | Zero external deps; exposes `verify_source`, `verify_file`, `validate_asm` |
-| cvc5 cross-solver backend | **Planned** | Explicitly raises `BackendUnavailableError` |
-| Complex heap aliasing | **Unsupported** | Explicitly emits `UNSUPPORTED` |
-
-See [capability_matrix.md](docs/capability_matrix.md) and [security_and_tcb.md](docs/security_and_tcb.md) for the full Trusted Computing Base.
+| **`VERIFIED ∎`** | No input can break your rule (within the modeled language rules) | `0` |
+| **`BOUNDED_VERIFIED`** | No bug found up to a loop limit (not a full proof for all sizes) | `0` |
+| **`DISPROVEN`** | Found a real input that breaks your code or rule | `1` |
+| **`INVALID_CONTRACT`** | Your `@requires` rule contradicts itself (impossible input) | `2` |
+| **`INCONCLUSIVE`** | Solver ran out of time or could not decide | `3` |
+| **`UNSUPPORTED`** | Your code uses a feature ALGO(qed) does not model yet | `4` |
+| **`ERROR`** | Something failed while running the verifier | `5` |
 
 ---
 
-## Honest Comparison
+## What Works Today (Honest Status)
+
+ALGO(qed) is early (`v0.1.0`, experimental). We clearly mark what is built vs what is still in progress:
+
+| Feature | Status | Plain-English Notes |
+|---|---|---|
+| Python code (`ast`) | **Working** | Numbers, booleans, strings, lists, branches, loops, simple classes, exceptions |
+| Go code (`go/parser`) | **Working (subset)** | Fixed-width integers, overflow modes (`auto` / `strict`), division by zero |
+| C++ code (Clang) | **Working (subset)** | Fixed-width integers, catches signed overflow, `-INT_MIN`, `INT_MIN / -1` UB |
+| Decimal rounding mode | **Working (opt-in)** | `--float-mode ieee754` catches bugs like `0.1 + 0.2 != 0.3` |
+| Loop & recursion checks | **Working** | Full proofs with `invariant`/`decreases`; otherwise labeled `BOUNDED_VERIFIED` |
+| Counterexample replay | **Working** | Re-runs failing Python inputs in an isolated sandbox to double-check them |
+| Proof checker | **Partial** | Checks Z3 proof steps structurally; lists any trusted Z3 rules openly |
+| Assembly equivalence | **Small subset** | Works on simple integer functions in a modeled 64-bit register ISA |
+| AI agent MCP server | **Working** | Run `algo-qed mcp` — zero extra packages needed |
+| Second solver (`cvc5`) | **Planned** | Not yet installed/integrated |
+| Complex pointers / aliasing | **Not yet** | Safely reported as `UNSUPPORTED` instead of guessing |
+
+See [docs/capability_matrix.md](docs/capability_matrix.md) and [docs/security_and_tcb.md](docs/security_and_tcb.md) for technical details.
+
+---
+
+## How It Compares
 
 | Feature | **ALGO(qed)** | Dafny / Verus | CrossHair | Rattle |
 |---|---|---|---|---|
-| **Requires a new language?** | **No** (Python, Go, C++ subsets) | Yes | No (Python) | Yes (Rust-like) |
-| **Mathematical backend** | Z3 SMT | Z3 | Z3 | AnTT (Cubical TT) |
-| **C++ UB vs Go wraparound** | **Explicit (`--overflow-mode`)** | N/A | N/A | N/A |
+| **Need a new language?** | **No** (Python, Go, C++ subsets) | Yes | No (Python) | Yes (Rust-like) |
+| **Solver** | Z3 | Z3 | Z3 | AnTT |
+| **C++ UB vs Go wraparound** | **Yes (`--overflow-mode`)** | N/A | N/A | N/A |
 | **IEEE 754 float mode** | Opt-in (`Float64`) | Partial | Limited | — |
-| **Proof certificate checker** | Partial DAG checker (lists trusted rules) | Z3 / Boogie | No | Full `antt` kernel |
-| **Machine-code verification** | Restricted 64-bit validator | No | No | Verified x86-64 backend |
-| **AI-agent MCP server** | **Built-in (`algo-qed mcp`)** | No | No | Agent-oriented |
+| **Proof checker** | Partial (lists trusted rules) | Z3 / Boogie | No | Full kernel |
+| **Machine-code proofs** | Small 64-bit subset | No | No | Verified x86-64 |
+| **Built-in MCP server** | **Yes (`algo-qed mcp`)** | No | No | Agent-oriented |
 
 ---
 
-## Exit Codes (CI/CD)
+## Good Fit vs Bad Fit
 
-| Exit Code | Status |
-|---|---|
-| `0` | `VERIFIED` or `BOUNDED_VERIFIED` |
-| `1` | `DISPROVEN` |
-| `2` | `INVALID_CONTRACT` |
-| `3` | `INCONCLUSIVE` |
-| `4` | `UNSUPPORTED` |
-| `5` | `ERROR` |
+**Great for:**
+- Double-checking AI-generated helper functions
+- Money, quota, balance, and rate-limiter math (making sure values never go negative or overflow)
+- Small C++/Go index, buffer-size, and arithmetic helpers
+- Teaching *why* code is right, not just passing 5 test cases
+
+**Not built for (yet):**
+- Whole web apps, UIs, database queries, or network services
+- Heavily dynamic Python frameworks or complex C++ raw-pointer programs
+- Cryptographic proofs or full CPU binary certification
+
+---
 
 ## Security
 
-- **Zero `eval()` / `exec()`** in contract parsing — strict AST allowlist only.
-- **No untrusted code execution** during parsing or symbolic translation.
-- All submitted source files and specs are treated as untrusted input with configurable path, loop-unroll, recursion-depth, memory, and solver-time limits.
+- Never uses `eval()` or `exec()` to read your rules.
+- Never runs your source file while checking it.
+- Replays failing counterexamples inside a restricted, timed-out subprocess (`python -I -S`).
 
-## Documentation
+## Docs
 
 - [Architecture](docs/architecture.md)
 - [Semantic Specification](docs/semantics.md)
 - [Security & Trusted Computing Base](docs/security_and_tcb.md)
-- [Capability & Limitation Matrix](docs/capability_matrix.md)
+- [Capability Matrix](docs/capability_matrix.md)
 - [Changelog](CHANGELOG.md)
 
 ## Roadmap
 
-- [x] Python AST frontend, exact `//`/`%` semantics, inductive loops, `@decreases`, `old`, `@modifies`, quantifiers
-- [x] Go frontend (`go/parser`) with language-accurate signed wraparound (`auto`) vs `strict` overflow mode
-- [x] C++ frontend (Clang JSON AST) catching signed overflow, `-INT_MIN`, `INT_MIN / -1`, and `INT_MIN % -1` UB
-- [x] Opt-in IEEE 754 `Float64` mode, proof DAG structural checker, minimal 64-bit ASM translation validator
-- [x] Zero-dependency stdio MCP server (`algo-qed mcp`), GitHub Action (`action.yml`), PyPI `0.1.0`
-- [ ] cvc5 dual-solver cross-checking
-- [ ] Deeper proof-kernel checking (shrinking `trusted_rules`)
+- [x] Python, Go, and C++ static frontends
+- [x] Language-accurate C++ UB vs Go wraparound overflow modes
+- [x] Opt-in IEEE 754 `Float64`, proof DAG checker, minimal 64-bit ASM validator
+- [x] Built-in `algo-qed mcp` server, GitHub Action, PyPI `0.1.0`
+- [ ] `cvc5` second solver for cross-checking
+- [ ] Stronger proof checking (fewer trusted rules)
 - [ ] Go slices/loops & C++ pointers/arrays
-- [ ] Expanded differential fuzzing & mutation testing
+- [ ] Larger differential fuzzing suite
 
 ## Related Projects
 
-Part of the same engineering push for faster, safer systems software:
-
-- **[OwnedC](https://github.com/PandiaJason/OwnedC)** — Ownership verification, RAII, and memory safety diagnostics for standard C without rewriting your codebase.
-- **[qi-sort](https://github.com/PandiaJason/qi-sort)** — Microarchitecture-aware L1-bound radix sorting family for modern CPUs.
+- **[OwnedC](https://github.com/PandiaJason/OwnedC)** — Ownership & memory safety for standard C without rewriting your codebase.
+- **[qi-sort](https://github.com/PandiaJason/qi-sort)** — Cache-aware radix sorting library for modern CPUs.
 
 ## Contributing & License
 
-Issues, **soundness bug reports** (especially any case where ALGO(qed) wrongly reports `VERIFIED`), and PRs are very welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+Found a bug where ALGO(qed) wrongly says `VERIFIED`? That is our **#1 priority** — please open a *Soundness Bug* issue. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ```bash
 git clone https://github.com/PandiaJason/algo-qed.git
