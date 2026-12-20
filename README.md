@@ -71,6 +71,50 @@ algo-qed validate-asm examples/double.py --function double
 algo-qed verify examples/double.py --format json --export-smtlib -o report.json
 ```
 
+### Go & C++ Contract Syntax
+
+```go
+// @requires x >= 0
+// @requires x <= 1000
+// @ensures result == x * 2
+func DoubleSafe(x int32) int32 {
+    return x * 2
+}
+```
+
+```cpp
+// @requires a != -2147483648
+// @requires b != 0
+// @ensures result == a / b
+int32_t div_safe(int32_t a, int32_t b) {
+    return a / b;
+}
+```
+
+### Contract Cheat Sheet
+
+| Contract | Purpose | Example |
+|---|---|---|
+| `@requires(expr)` | Input precondition | `@requires("x >= 0")` |
+| `@ensures(expr)` | Output postcondition | `@ensures("result == x * 2")` |
+| `old(expr)` | Pre-state value in postcondition | `@ensures("self.balance == old(self.balance) - amount")` |
+| `@invariant(expr)` | Class or loop boundary invariant | `@invariant("0 <= i <= n")` |
+| `@decreases(expr)` | Well-founded termination measure | `@decreases("n - i")` |
+| `@modifies(*targets)` | Allowed state mutations | `@modifies("self.balance")` |
+| `@raises(*excs)` | Permitted exceptions | `@raises("ValueError")` |
+| `qed_assert(expr)` | Inline proof obligation | `qed_assert("i == n")` |
+| `forall` / `exists` | First-order quantifiers | `@ensures("forall(y, int, implies(y >= 0, result + y >= x))")` |
+
+### Adopt Incrementally
+
+1. Annotate **one** critical function (billing, quota, bounds, indexing, or arithmetic) and run `algo-qed verify path/to/file.py --function name`.
+2. Add a check inside your existing test suite:
+   ```python
+   from algo_qed import VerificationStatus, verify_file
+   assert verify_file("src/quota.py")[0].status == VerificationStatus.VERIFIED
+   ```
+3. Gate pull requests with the GitHub Action below (exits `1` on `DISPROVEN`).
+
 ### MCP Server
 
 `algo-qed mcp` runs a zero-dependency JSON-RPC 2.0 server over stdio exposing `verify_source`, `verify_file`, and `validate_asm`.
