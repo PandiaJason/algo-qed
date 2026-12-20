@@ -57,8 +57,9 @@ def _cmd_verify(args: argparse.Namespace) -> int:
                 timeout_ms=args.timeout,
                 max_paths=args.max_paths,
                 max_loop_unroll=args.max_loop_unroll,
-                export_smtlib=args.export_smtlib,
+                export_smtlib=args.export_smtlib or args.check_proofs,
                 confirm_counterexamples=not args.no_replay,
+                float_mode=args.float_mode,
             )
     except ALGOQedError as exc:
         print(f"ALGO(qed) error: {exc}", file=sys.stderr)
@@ -113,23 +114,42 @@ def _cmd_replay(args: argparse.Namespace) -> int:
         return 1
 
 
+def _cmd_validate_asm(args: argparse.Namespace) -> int:
+    from algo_qed.frontends.python import PythonFrontend
+    from algo_qed.machine import validate_translation
+    from algo_qed.security.sandbox import validate_source_file
+
+    resolved = validate_source_file(args.target)
+    source = resolved.read_text(encoding="utf-8")
+    mod = PythonFrontend().parse_source(source, file_path=str(resolved))
+    fn = next((f for f in mod.functions if f.name == args.function), None)
+    if fn is None:
+        print(f"Function '{args.function}' not found in {resolved}", file=sys.stderr)
+        return 1
+    res = validate_translation(fn, timeout_ms=args.timeout)
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if res.equivalent else 1
+
+
 def _cmd_capabilities(_args: argparse.Namespace) -> int:
     caps = {
         "product": PRODUCT_NAME,
         "version": __version__,
         "frontends": {
-            "python": "IMPLEMENTED (safe AST subset)",
-            "go": "PLANNED (Phase 3)",
+            "python": "IMPLEMENTED (safe AST subset + optional IEEE 754 float64 mode)",
+            "go": "IMPLEMENTED (go/parser + fixed-width bit-vector overflow checks)",
             "cpp": "PLANNED (Phase 3)",
         },
         "solvers": {
-            "z3": "IMPLEMENTED (primary backend, SMT-LIB2 export)",
+            "z3": "IMPLEMENTED (primary backend, SMT-LIB2 export, proof DAG extraction)",
             "cvc5": "PLANNED (Phase 4)",
         },
         "verification_features": {
             "preconditions_and_vacuity_check": "IMPLEMENTED",
             "postconditions": "IMPLEMENTED",
             "runtime_safety_div_mod_bounds": "IMPLEMENTED",
+            "fixed_width_integer_overflow": "IMPLEMENTED (Go bit-vectors)",
+            "ieee754_float64_mode": "IMPLEMENTED (opt-in --float-mode ieee754)",
             "inductive_loop_invariants": "IMPLEMENTED",
             "bounded_loop_unrolling": "IMPLEMENTED (explicitly BOUNDED_VERIFIED)",
             "termination_decreases": "IMPLEMENTED",
@@ -138,8 +158,8 @@ def _cmd_capabilities(_args: argparse.Namespace) -> int:
             "quantifiers_forall_exists": "IMPLEMENTED",
             "isolated_counterexample_replay": "IMPLEMENTED",
             "smtlib2_export": "IMPLEMENTED",
-            "independent_proof_checker": "PLANNED (Phase 4)",
-            "machine_code_verification": "PLANNED (Phase 6)",
+            "proof_dag_structural_checker": "IMPLEMENTED (explicitly reports trusted rules)",
+            "minimal_machine_code_translation_validator": "IMPLEMENTED (restricted 64-bit register ISA)",
         },
     }
     print(json.dumps(caps, indent=2))
@@ -174,7 +194,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_verify.add_argument(
         "--no-replay", action="store_true", help="Disable isolated concrete counterexample replay."
     )
+    p_verify.add_argument(
+        "--float-mode", choices=("real", "ieee754"), default="real", help="Floating-point theory."
+    )
+    p_verify.add_argument(
+        "--check-proofs", action="store_true", help="Extract and structurally check Z3 proof DAGs."
+    )
     p_verify.set_defaults(func=_cmd_verify)
+
+    p_asm = sub.add_parser(
+        "validate-asm",
+        help="Compile a pure-integer Python function to the minimal 64-bit ISA and prove equivalence.",
+    )
+    p_asm.add_argument("target", help="Path to a Python file.")
+    p_asm.add_argument("--function", "-f", required=True, help="Function name to validate.")
+    p_asm.add_argument("--timeout", type=int, default=5000, help="Solver timeout in ms.")
+    p_asm.set_defaults(func=_cmd_validate_asm)
 
     p_explain = sub.add_parser("explain", help="Explain a saved JSON verification report.")
     p_explain.add_argument("report", help="Path to JSON verification report.")

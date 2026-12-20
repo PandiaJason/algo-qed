@@ -36,7 +36,8 @@ def double(x: int) -> int:
     assert rc_caps == 0
     caps = json.loads(capsys.readouterr().out)
     assert "IMPLEMENTED" in caps["frontends"]["python"]
-    assert "PLANNED" in caps["frontends"]["go"]
+    assert "IMPLEMENTED" in caps["frontends"]["go"]
+    assert "PLANNED" in caps["frontends"]["cpp"]
 
 
 def test_cli_disproven_exit_code(tmp_path):
@@ -55,8 +56,6 @@ def double_bad(x: int) -> int:
 
 
 def test_unimplemented_frontends_and_backends_fail_explicitly():
-    with pytest.raises(UnsupportedSyntaxError):
-        GoFrontend().parse_source("package main")
     with pytest.raises(UnsupportedSyntaxError):
         CppFrontend().parse_source("int main() { return 0; }")
     with pytest.raises(BackendUnavailableError):

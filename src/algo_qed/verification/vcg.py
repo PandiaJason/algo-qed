@@ -59,7 +59,7 @@ class VerificationConditionGenerator:
 
         init_state = SymbolicState()
         for param in func.params:
-            sym = _make_symbol(param.name, param.ir_type)
+            sym = _make_symbol(param.name, param.ir_type, float_mode=self.limits.float_mode)
             init_state.env[param.name] = sym
             init_state.old_env[param.name] = sym
             engine.input_symbols[param.name] = sym

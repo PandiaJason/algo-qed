@@ -84,7 +84,7 @@ from algo_qed.symbolic.state import SymbolicState
 from algo_qed.verification.obligations import ProofObligation
 
 
-def _z3_sort_for_type(ir_type: IRType) -> z3.SortRef:
+def _z3_sort_for_type(ir_type: IRType, float_mode: str = "real") -> z3.SortRef:
     if isinstance(ir_type, IntType):
         if ir_type.bit_width is not None:
             return z3.BitVecSort(ir_type.bit_width)
@@ -92,23 +92,28 @@ def _z3_sort_for_type(ir_type: IRType) -> z3.SortRef:
     if ir_type == BOOL_TYPE:
         return z3.BoolSort()
     if isinstance(ir_type, FloatType) or ir_type == FLOAT_TYPE:
+        if float_mode == "ieee754":
+            return z3.Float32() if (isinstance(ir_type, FloatType) and ir_type.bit_width == 32) else z3.Float64()
         return z3.RealSort()
     if ir_type == STR_TYPE:
         return z3.StringSort()
     if isinstance(ir_type, ListType):
-        return z3.SeqSort(_z3_sort_for_type(ir_type.element))
+        return z3.SeqSort(_z3_sort_for_type(ir_type.element, float_mode))
     if isinstance(ir_type, SetType):
-        return z3.ArraySort(_z3_sort_for_type(ir_type.element), z3.BoolSort())
+        return z3.ArraySort(_z3_sort_for_type(ir_type.element, float_mode), z3.BoolSort())
     if isinstance(ir_type, DictType):
-        return z3.ArraySort(_z3_sort_for_type(ir_type.key), _z3_sort_for_type(ir_type.value))
+        return z3.ArraySort(
+            _z3_sort_for_type(ir_type.key, float_mode),
+            _z3_sort_for_type(ir_type.value, float_mode),
+        )
     if isinstance(ir_type, OptionalType):
-        return _z3_sort_for_type(ir_type.inner)
+        return _z3_sort_for_type(ir_type.inner, float_mode)
     # Default to arbitrary-precision integer for unannotated Python variables
     return z3.IntSort()
 
 
-def _make_symbol(name: str, ir_type: IRType | None = None) -> Any:
-    sort = _z3_sort_for_type(ir_type) if ir_type is not None else z3.IntSort()
+def _make_symbol(name: str, ir_type: IRType | None = None, float_mode: str = "real") -> Any:
+    sort = _z3_sort_for_type(ir_type, float_mode) if ir_type is not None else z3.IntSort()
     return z3.Const(name, sort)
 
 
@@ -327,6 +332,8 @@ class SymbolicEngine:
             if isinstance(expr.value, int):
                 return z3.IntVal(expr.value)
             if isinstance(expr.value, float):
+                if self.limits.float_mode == "ieee754":
+                    return z3.FPVal(expr.value, z3.Float64())
                 return z3.RealVal(str(expr.value))
             if isinstance(expr.value, str):
                 return z3.StringVal(expr.value)
@@ -371,6 +378,8 @@ class SymbolicEngine:
             if expr.op == "-":
                 if z3.is_bool(operand):
                     operand = py_bool_to_int(operand)
+                if z3.is_fp(operand):
+                    return z3.fpNeg(operand)
                 return -operand
             if expr.op == "+":
                 if z3.is_bool(operand):
@@ -387,6 +396,100 @@ class SymbolicEngine:
             # Sequence / string concatenation or repetition
             if expr.op == "+" and (z3.is_string(left) or z3.is_seq(left)):
                 return z3.Concat(left, right)
+
+            # IEEE 754 floating-point arithmetic
+            if z3.is_fp(left) or z3.is_fp(right):
+                if not z3.is_fp(left):
+                    left = z3.fpIntToFP(z3.RNE(), left, right.sort()) if z3.is_int(left) else z3.FPVal(float(str(left)), right.sort())
+                if not z3.is_fp(right):
+                    right = z3.fpIntToFP(z3.RNE(), right, left.sort()) if z3.is_int(right) else z3.FPVal(float(str(right)), left.sort())
+                rm = z3.RNE()
+                if expr.op == "+":
+                    return z3.fpAdd(rm, left, right)
+                if expr.op == "-":
+                    return z3.fpSub(rm, left, right)
+                if expr.op == "*":
+                    return z3.fpMul(rm, left, right)
+                if expr.op == "/":
+                    if emit_safety:
+                        self._check_implication(
+                            state,
+                            z3.Not(z3.fpIsZero(right)),
+                            PropertyType.RUNTIME_SAFETY,
+                            f"IEEE 754 divisor non-zero: {expr.right.pretty()} != 0.0",
+                            expr.location,
+                            f"{expr.right.pretty()} != 0.0 (division by zero)",
+                        )
+                    return z3.fpDiv(rm, left, right)
+                raise UnsupportedSyntaxError(
+                    f"Operator '{expr.op}' is not supported in IEEE 754 float mode", expr.location
+                )
+
+            # Fixed-width bit-vector integer arithmetic (Go / C++ fixed-width types)
+            if z3.is_bv(left) or z3.is_bv(right):
+                bv_sort = left.sort() if z3.is_bv(left) else right.sort()
+                if not z3.is_bv(left):
+                    left = z3.BitVecVal(int(str(left)), bv_sort.size()) if z3.is_int_value(left) else z3.Int2BV(left, bv_sort.size())
+                if not z3.is_bv(right):
+                    right = z3.BitVecVal(int(str(right)), bv_sort.size()) if z3.is_int_value(right) else z3.Int2BV(right, bv_sort.size())
+                if expr.op == "+":
+                    if emit_safety:
+                        self._check_implication(
+                            state,
+                            z3.And(z3.BVAddNoOverflow(left, right, True), z3.BVAddNoUnderflow(left, right)),
+                            PropertyType.RUNTIME_SAFETY,
+                            f"No signed integer overflow: {expr.pretty()}",
+                            expr.location,
+                            f"Integer overflow in {expr.pretty()}",
+                        )
+                    return left + right
+                if expr.op == "-":
+                    if emit_safety:
+                        self._check_implication(
+                            state,
+                            z3.And(z3.BVSubNoOverflow(left, right), z3.BVSubNoUnderflow(left, right, True)),
+                            PropertyType.RUNTIME_SAFETY,
+                            f"No signed integer overflow: {expr.pretty()}",
+                            expr.location,
+                            f"Integer overflow in {expr.pretty()}",
+                        )
+                    return left - right
+                if expr.op == "*":
+                    if emit_safety:
+                        self._check_implication(
+                            state,
+                            z3.And(z3.BVMulNoOverflow(left, right, True), z3.BVMulNoUnderflow(left, right)),
+                            PropertyType.RUNTIME_SAFETY,
+                            f"No signed integer overflow: {expr.pretty()}",
+                            expr.location,
+                            f"Integer overflow in {expr.pretty()}",
+                        )
+                    return left * right
+                if expr.op in ("/", "//"):
+                    if emit_safety:
+                        self._check_implication(
+                            state,
+                            right != z3.BitVecVal(0, bv_sort.size()),
+                            PropertyType.RUNTIME_SAFETY,
+                            f"Division divisor non-zero: {expr.right.pretty()} != 0",
+                            expr.location,
+                            f"{expr.right.pretty()} != 0 (division by zero)",
+                        )
+                    return left / right
+                if expr.op == "%":
+                    if emit_safety:
+                        self._check_implication(
+                            state,
+                            right != z3.BitVecVal(0, bv_sort.size()),
+                            PropertyType.RUNTIME_SAFETY,
+                            f"Modulo divisor non-zero: {expr.right.pretty()} != 0",
+                            expr.location,
+                            f"{expr.right.pretty()} != 0 (modulo by zero)",
+                        )
+                    return z3.SRem(left, right)
+                raise UnsupportedSyntaxError(
+                    f"Operator '{expr.op}' is not supported for fixed-width bit-vectors", expr.location
+                )
 
             # Promote bool to int in arithmetic
             if z3.is_bool(left):
@@ -473,6 +576,33 @@ class SymbolicEngine:
             cur = left
             for op, comp_expr in zip(expr.ops, expr.comparators):
                 right = self._eval_expr(comp_expr, state, emit_safety, in_old)
+                if z3.is_fp(cur) or z3.is_fp(right):
+                    if not z3.is_fp(cur):
+                        cur = z3.fpIntToFP(z3.RNE(), cur, right.sort()) if z3.is_int(cur) else z3.FPVal(float(str(cur)), right.sort())
+                    if not z3.is_fp(right):
+                        right = z3.fpIntToFP(z3.RNE(), right, cur.sort()) if z3.is_int(right) else z3.FPVal(float(str(right)), cur.sort())
+                    if op == "==":
+                        clauses.append(z3.fpEQ(cur, right))
+                    elif op == "!=":
+                        clauses.append(z3.Not(z3.fpEQ(cur, right)))
+                    elif op == "<":
+                        clauses.append(z3.fpLT(cur, right))
+                    elif op == "<=":
+                        clauses.append(z3.fpLEQ(cur, right))
+                    elif op == ">":
+                        clauses.append(z3.fpGT(cur, right))
+                    elif op == ">=":
+                        clauses.append(z3.fpGEQ(cur, right))
+                    else:
+                        raise UnsupportedSyntaxError(f"Unsupported FP comparison '{op}'", expr.location)
+                    cur = right
+                    continue
+                if z3.is_bv(cur) or z3.is_bv(right):
+                    bv_sort = cur.sort() if z3.is_bv(cur) else right.sort()
+                    if not z3.is_bv(cur):
+                        cur = z3.BitVecVal(int(str(cur)), bv_sort.size()) if z3.is_int_value(cur) else z3.Int2BV(cur, bv_sort.size())
+                    if not z3.is_bv(right):
+                        right = z3.BitVecVal(int(str(right)), bv_sort.size()) if z3.is_int_value(right) else z3.Int2BV(right, bv_sort.size())
                 if op == "==":
                     if z3.is_bool(cur) and z3.is_int(right):
                         cur = py_bool_to_int(cur)

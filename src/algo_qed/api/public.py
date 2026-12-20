@@ -28,12 +28,14 @@ def _make_verifier(
     max_recursion_depth: int = 8,
     export_smtlib: bool = False,
     confirm_counterexamples: bool = True,
+    float_mode: str = "real",
 ) -> Verifier:
     limits = SymbolicLimits(
         max_paths=max_paths,
         max_loop_unroll=max_loop_unroll,
         max_recursion_depth=max_recursion_depth,
         solver_timeout_ms=timeout_ms,
+        float_mode=float_mode,
     )
     return Verifier(
         solver_name=solver,
@@ -148,6 +150,7 @@ def verify_source(
     export_smtlib: bool = False,
     confirm_counterexamples: bool = True,
     only_contracted: bool = False,
+    float_mode: str = "real",
 ) -> list[VerificationReport]:
     """Statically parse and verify Python source code without importing or executing it."""
     frontend = PythonFrontend()
@@ -214,6 +217,7 @@ def verify_source(
         max_recursion_depth=max_recursion_depth,
         export_smtlib=export_smtlib,
         confirm_counterexamples=confirm_counterexamples,
+        float_mode=float_mode,
     )
     return [verifier.verify_function(fn, known_functions=known) for fn in selected]
 
@@ -229,10 +233,21 @@ def verify_file(
     max_recursion_depth: int = 8,
     export_smtlib: bool = False,
     confirm_counterexamples: bool = True,
+    float_mode: str = "real",
 ) -> list[VerificationReport]:
-    """Verify all contracted functions (or a named function) in a Python source file."""
+    """Verify all contracted functions (or a named function) in a Python or Go source file."""
     resolved = validate_source_file(path)
     source = resolved.read_text(encoding="utf-8")
+    if resolved.suffix == ".go":
+        return verify_go_source(
+            source,
+            function=function,
+            file_path=str(resolved),
+            solver=solver,
+            timeout_ms=timeout_ms,
+            export_smtlib=export_smtlib,
+            float_mode=float_mode,
+        )
     return verify_source(
         source,
         function=function,
@@ -244,7 +259,63 @@ def verify_file(
         max_recursion_depth=max_recursion_depth,
         export_smtlib=export_smtlib,
         confirm_counterexamples=confirm_counterexamples,
+        float_mode=float_mode,
     )
+
+
+def verify_go_source(
+    source: str,
+    *,
+    function: str | None = None,
+    file_path: str = "<string>.go",
+    solver: str = "z3",
+    timeout_ms: int = 10_000,
+    export_smtlib: bool = False,
+    float_mode: str = "real",
+) -> list[VerificationReport]:
+    """Parse and formally verify Go source code using Go's `go/parser` and Z3 bit-vectors."""
+    from algo_qed.frontends.go import GoFrontend
+
+    frontend = GoFrontend()
+    try:
+        module = frontend.parse_source(source, file_path=file_path)
+    except Exception as exc:
+        return [
+            VerificationReport(
+                function_name=function or "<go_module>",
+                status=VerificationStatus.UNSUPPORTED,
+                language="go",
+                file_path=file_path,
+                error_message=str(exc),
+            )
+        ]
+
+    selected = [
+        fn
+        for fn in module.functions
+        if (function is None or fn.name == function)
+        and (function is not None or fn.contract.requires or fn.contract.ensures)
+    ]
+    if function is not None and not selected:
+        return [
+            VerificationReport(
+                function_name=function,
+                status=VerificationStatus.ERROR,
+                language="go",
+                file_path=file_path,
+                error_message=f"Go function '{function}' not found in {file_path}",
+            )
+        ]
+
+    verifier = _make_verifier(
+        solver=solver,
+        timeout_ms=timeout_ms,
+        export_smtlib=export_smtlib,
+        confirm_counterexamples=False,
+        float_mode=float_mode,
+    )
+    known = {fn.name: fn for fn in module.functions}
+    return [verifier.verify_function(fn, known_functions=known) for fn in selected]
 
 
 def verify_directory(

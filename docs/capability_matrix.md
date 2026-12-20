@@ -20,11 +20,11 @@
 | Proof artifacts & SMT-LIB2 export | **IMPLEMENTED** | SHA-256 hashes, solver version, reproducible output |
 | CLI (`verify`, `explain`, `replay`, `capabilities`) | **IMPLEMENTED** | CI/CD exit codes, text & JSON output |
 | ALGO(n) `VerificationGate` | **IMPLEMENTED** | Separates tests from formal proof |
-| Floating-point IEEE 754 rounding/NaN/Inf | **UNSUPPORTED** | Currently uses exact reals (`z3.RealSort()`) |
+| Floating-point IEEE 754 rounding/NaN/Inf | **IMPLEMENTED (opt-in)** | `--float-mode ieee754` uses Z3 `Float64` + `RNE` rounding |
 | Arbitrary dicts, sets, comprehensions, `try`/`except`, `async`, generators | **UNSUPPORTED** | Explicitly emits `UNSUPPORTED` |
 | Complex mutable heap aliasing | **UNSUPPORTED** | Not yet modeled |
-| Go frontend | **PLANNED (Phase 3)** | Raises `UnsupportedSyntaxError` |
+| Go frontend | **IMPLEMENTED (subset)** | Real `go/parser` + fixed-width bit-vector overflow & div-by-zero checks |
 | C++ frontend | **PLANNED (Phase 3)** | Raises `UnsupportedSyntaxError` |
 | cvc5 solver backend | **PLANNED (Phase 4)** | Raises `BackendUnavailableError` |
-| Independent proof certificate checker | **PLANNED (Phase 4)** | `independently_checked` is always `false` |
-| Machine-code verification (x86-64/ARM64/LLVM) | **PLANNED (Phase 6)** | Separate research subsystem |
+| Proof DAG structural checker | **IMPLEMENTED (partial TCB)** | Checks Z3 proof DAGs (`mp`, `trans`, `symm`, `asserted`, root `false`); reports `trusted_rules` explicitly |
+| Machine-code translation validator | **IMPLEMENTED (subset)** | Minimal 64-bit register ISA (`MOV/ADD/SUB/IMUL/NEG/CMP/J*/RET`) proven equivalent or divergent via Z3 |

@@ -19,6 +19,7 @@ class SymbolicLimits:
     max_recursion_depth: int = 8
     solver_timeout_ms: int = 10_000
     max_memory_mb: int = 512
+    float_mode: str = "real"  # "real" | "ieee754"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -27,4 +28,5 @@ class SymbolicLimits:
             "max_recursion_depth": self.max_recursion_depth,
             "solver_timeout_ms": self.solver_timeout_ms,
             "max_memory_mb": self.max_memory_mb,
+            "float_mode": self.float_mode,
         }
