@@ -112,6 +112,20 @@ Run it locally: `python examples/wallet_withdraw.py`
 
 ---
 
+## Usage Scenarios (With or Without Importing)
+
+ALGO(qed) reads source files statically (`ast.parse`, `go/parser`, Clang JSON AST) — **the file you verify never has to import or run `algo_qed`.**
+
+| Scenario | Import needed? | Contracts needed? | What ALGO(qed) checks | Command |
+|---|---|---|---|---|
+| **Plain Python** | No | No | Div/mod by zero, bounds errors, unexpected exceptions, termination | `algo-qed verify legacy.py --function name` |
+| **Python CLI + rules** | No* | `@requires` / `@ensures` | Full contract proof + safety (file is never executed) | `algo-qed verify wallet.py` |
+| **Python API / `pytest`** | Yes | `@requires` / `@ensures` | Same proof inside your code or test suite (`verify(fn)`) | `pytest` |
+| **Go / C++** | Never | `// @requires` / `// @ensures` | Contracts + overflow (Go wrap/`strict`, C++ UB) + div by zero | `algo-qed verify file.go` / `file.cpp` |
+| **CI / AI Agents (MCP)** | No | Optional | Automated PR gating (`action.yml`) or deterministic tool calls | `algo-qed mcp` |
+
+<sub>*In Python, `from algo_qed import requires, ensures` is only needed if you also run that file directly with `python file.py`.</sub>
+
 ## Installation
 
 ```bash
