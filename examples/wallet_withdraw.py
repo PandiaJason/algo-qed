@@ -12,10 +12,10 @@ from algo_qed import ensures, requires, verify
 @requires("amount >= 0")
 @ensures("result >= 0")
 def withdraw_buggy(balance: int, amount: int) -> int:
-    """BUGGY: passes naive tests (amount <= balance), yet returns negative when amount > balance."""
+    """BUGGY: passes naive tests (amount <= balance), yet returns -1 for withdraw(0, 1)."""
     if amount <= balance:
         return balance - amount
-    return balance - amount
+    return balance - 1  # subtle bug: still subtracts 1 when amount > balance
 
 
 @requires("balance >= 0")

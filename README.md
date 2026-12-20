@@ -50,7 +50,10 @@ assert withdraw(50, 50) == 0
 def withdraw(balance: int, amount: int) -> int:
     if amount <= balance:
         return balance - amount
-    return balance - amount  # bug: still subtracts when amount > balance
+    return balance - 1  # bug: still subtracts 1 when amount > balance
+
+assert withdraw(100, 30) == 70
+assert withdraw(50, 50) == 0
 ```
 
 ### 3. ALGO(qed) Code (catches the bug & proves the fix)
