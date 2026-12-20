@@ -9,6 +9,12 @@ Deterministic formal verification for **Python**, **Go**, and **C++** backed by 
 
 > AI generates. Humans specify. ALGO(qed) verifies.
 
+## Why ALGO(qed)?
+
+Unit tests only check the inputs you thought to test — boundary bugs (`count == 0`, `""`, `INT32_MIN / -1`, rare branches) pass CI and ship. Meanwhile, AI coding agents produce code faster than humans can manually review.
+
+ALGO(qed) closes that gap: you declare short behavioural contracts (`@requires`, `@ensures`, invariants), and **Z3** checks **all possible inputs** deterministically — without adopting a new language.
+
 <p align="center">
   <img src="docs/demo.svg?v=4" alt="ALGO(qed) catching 6 bugs that pass unit tests" width="100%"/>
 </p>
