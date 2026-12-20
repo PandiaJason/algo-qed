@@ -1,0 +1,208 @@
+"""Adversarial soundness audit tests for ALGO(qed).
+
+Deliberately tests subtle bugs, boundary overflows, broken invariants,
+non-decreasing termination measures, vacuous contracts, and security isolation
+to catch unsound VERIFIED results.
+"""
+
+from pathlib import Path
+
+from algo_qed import VerificationStatus, verify_file, verify_source
+from algo_qed.frontends.go import GoFrontend
+from algo_qed.verification import Verifier
+
+
+def _status(src: str, **kwargs) -> VerificationStatus:
+    return verify_source(src, **kwargs)[0].status
+
+
+def test_adversarial_subtle_off_by_one_and_sign_bugs():
+    # Passes for small positive tests, fails at x == 0
+    assert (
+        _status(
+            '''
+@requires("x >= 0")
+@ensures("result > 0")
+def subtle_zero_bug(x: int) -> int:
+    return x * x
+'''
+        )
+        == VerificationStatus.DISPROVEN
+    )
+
+    # Passes for x < 1000, fails at huge x (tests cannot easily find this!)
+    assert (
+        _status(
+            '''
+@requires("x >= 0")
+@ensures("result >= 0")
+def hidden_large_input_bug(x: int) -> int:
+    if x == 987654321012345:
+        return -1
+    return x
+'''
+        )
+        == VerificationStatus.DISPROVEN
+    )
+
+    # Negative dividend floor-division trap: C-style assumption fails in Python
+    assert (
+        _status(
+            '''
+@requires("b > 0")
+@ensures("result == -(abs(a) // b)")
+def wrong_neg_div_assumption(a: int, b: int) -> int:
+    return a // b
+'''
+        )
+        == VerificationStatus.DISPROVEN
+    )
+
+
+def test_adversarial_loop_invariant_and_termination_bugs():
+    # Invariant fails on entry (i starts at -1, violates 0 <= i)
+    assert (
+        _status(
+            '''
+@requires("n >= 0")
+@ensures("result == n")
+def bad_init_inv(n: int) -> int:
+    i = -1
+    while i < n:
+        invariant("0 <= i <= n")
+        decreases("n - i")
+        i = i + 1
+    return i
+'''
+        )
+        == VerificationStatus.DISPROVEN
+    )
+
+    # Invariant holds on entry, NOT preserved across iteration
+    assert (
+        _status(
+            '''
+@requires("n >= 0")
+@ensures("result == n")
+def bad_preservation_inv(n: int) -> int:
+    i = 0
+    while i < n:
+        invariant("0 <= i <= n")
+        decreases("n - i")
+        i = i + 3
+    return i
+'''
+        )
+        == VerificationStatus.DISPROVEN
+    )
+
+    # Invariant is preserved, but termination measure does NOT decrease
+    assert (
+        _status(
+            '''
+@requires("n >= 0")
+@ensures("result >= 0")
+def non_terminating_measure(n: int) -> int:
+    i = 0
+    while i < n:
+        invariant("0 <= i <= n")
+        decreases("n")
+        i = i + 1
+    return i
+'''
+        )
+        == VerificationStatus.DISPROVEN
+    )
+
+    # Recursive function with non-decreasing measure must be DISPROVEN
+    assert (
+        _status(
+            '''
+@requires("n >= 0")
+@ensures("result >= 0")
+@decreases("n")
+def bad_recursive_decreases(n: int) -> int:
+    if n == 0:
+        return 0
+    return bad_recursive_decreases(n + 1)
+'''
+        )
+        == VerificationStatus.DISPROVEN
+    )
+
+
+def test_adversarial_go_signed_int32_underflow_and_mul_overflow():
+    go_src = '''
+package audit
+
+// @requires a <= 0
+// @ensures result <= 0
+func SubUnderflowBug(a int32, b int32) int32 {
+	return a - b
+}
+
+// @requires a >= 0
+// @ensures result >= 0
+func MulOverflowBug(a int32, b int32) int32 {
+	return a * b
+}
+'''
+    mod = GoFrontend().parse_source(go_src)
+    verifier = Verifier(confirm_counterexamples=False)
+    by_name = {fn.name: verifier.verify_function(fn) for fn in mod.functions}
+
+    assert by_name["SubUnderflowBug"].status == VerificationStatus.DISPROVEN
+    assert by_name["MulOverflowBug"].status == VerificationStatus.DISPROVEN
+
+
+def test_security_isolation_never_executes_untrusted_module_code(tmp_path: Path):
+    marker = tmp_path / "pwned.txt"
+    evil = tmp_path / "evil.py"
+    evil.write_text(
+        f'''
+from pathlib import Path
+Path({str(marker)!r}).write_text("EXECUTED")
+
+@requires("x >= 0")
+@ensures("result == x * 2")
+def innocent_looking(x: int) -> int:
+    return x * 2
+''',
+        encoding="utf-8",
+    )
+    reports = verify_file(evil, confirm_counterexamples=False)
+    assert len(reports) == 1
+    assert reports[0].status == VerificationStatus.VERIFIED
+    # Crucial security invariant: untrusted top-level code MUST NEVER have run!
+    assert not marker.exists()
+
+
+def test_unconstrained_vacuous_or_unsound_assert_caught():
+    # Contradictory precondition must NEVER produce VERIFIED
+    assert (
+        _status(
+            '''
+@requires("x == 1")
+@requires("x == 2")
+@ensures("result == 0")
+def impossible_pre(x: int) -> int:
+    return 42
+'''
+        )
+        == VerificationStatus.INVALID_CONTRACT
+    )
+
+    # False qed_assert inside body must be DISPROVEN
+    assert (
+        _status(
+            '''
+@requires("x >= 0")
+@ensures("result >= 0")
+def bad_qed_assert(x: int) -> int:
+    y = x - 1
+    qed_assert("y >= 0")
+    return x
+'''
+        )
+        == VerificationStatus.DISPROVEN
+    )
