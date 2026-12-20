@@ -117,7 +117,20 @@ def withdraw(balance: int, amount: int) -> int:
 
 report = verify(withdraw)
 assert report.status == VerificationStatus.VERIFIED
-print(report)  # Overall status: VERIFIED ∎
+print(report)
+```
+
+```text
+ALGO(qed)
+────────────────────────────────
+Function: withdraw
+
+Precondition satisfiability  PASS
+Postcondition                PROVEN
+Runtime safety               PROVEN
+Termination                  PROVEN
+
+Overall status: VERIFIED ∎
 ```
 
 **Without `import algo_qed`** (CLI static check — never imports or runs the file):
@@ -130,7 +143,24 @@ def split_bill(total: int, people: int) -> int:
 
 ```bash
 algo-qed verify legacy.py --function split_bill
-# -> DISPROVEN (catches people = 0 division by zero)
+```
+
+```text
+ALGO(qed)
+────────────────────────────────
+Function: split_bill
+
+Status: DISPROVEN
+
+Violated contract:
+    people != 0 (division by zero)
+
+Counterexample:
+    total = 0
+    people = 0
+Actual result:   'ZeroDivisionError: integer division or modulo by zero'
+
+Reproduction:    CONFIRMED
 ```
 
 Run the full walkthrough locally: `python examples/wallet_withdraw.py`
