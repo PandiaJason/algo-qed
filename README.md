@@ -16,13 +16,13 @@ Write short behavioural contracts in your existing language and prove that *no i
 
 Unit tests only check the few inputs you thought to write. Edge cases (`count == 0`, empty string `""`, `INT32_MIN / -1`, rare branches) slip past green test suites and ship to production. At the same time, AI coding agents generate code faster than humans can manually review.
 
-## Example: Manual vs AI vs ALGO(qed)
+## Step-by-Step Example: Manual vs AI vs ALGO(qed)
 
 A wallet withdrawal function should never return a negative balance.
 
-### 1. Manual Code (with unit tests + output)
+### Step 1 — Manual Code (happy-path tests only)
 
-A human writes the function and adds two quick tests. Both tests only cover the *happy path* (`amount <= balance`), so the `amount > balance` branch is never checked.
+A human writes the function and tests two normal cases (`amount <= balance`).
 
 ```python
 def withdraw(balance: int, amount: int) -> int:
@@ -45,9 +45,9 @@ withdraw(50, 50)  = 0
 Manual tests PASSED!
 ```
 
-### 2. AI-Generated Code (with unit tests + output)
+### Step 2 — Buggy AI Code (same tests still pass!)
 
-An AI writes a plausible version that accidentally returns `balance - 1` when `amount > balance`. Because the unit tests only cover `amount <= balance`, **both tests still pass** — and the bug ships.
+An AI writes a plausible version that accidentally returns `balance - 1` when `amount > balance`. Both unit tests still pass because they never enter that branch — the bug only appears if someone happens to test `withdraw(0, 1)`.
 
 ```python
 def withdraw(balance: int, amount: int) -> int:
@@ -60,7 +60,6 @@ assert withdraw(50, 50) == 0
 print("withdraw(100, 30) =", withdraw(100, 30))
 print("withdraw(50, 50)  =", withdraw(50, 50))
 print("AI tests PASSED!")
-print("withdraw(0, 1)    =", withdraw(0, 1), " <- hidden bug!")
 ```
 
 **Output:**
@@ -69,14 +68,11 @@ print("withdraw(0, 1)    =", withdraw(0, 1), " <- hidden bug!")
 withdraw(100, 30) = 70
 withdraw(50, 50)  = 0
 AI tests PASSED!
-withdraw(0, 1)    = -1  <- hidden bug!
 ```
 
-*No bug shows up here because neither test enters the `amount > balance` branch (`balance = 0, amount = 1`).*
+### Step 3 — ALGO(qed) Catches the Bug Automatically
 
-### 3. Same AI-Generated Code — Checked by ALGO(qed)
-
-Adding `@requires` / `@ensures` lets Z3 check **every branch and every possible input**. Even though the unit tests still pass, ALGO(qed) catches `balance = 0, amount = 1 -> -1` immediately.
+Add the rules once (`@requires` for allowed inputs, `@ensures` for guaranteed output). Even with the same passing unit tests, **ALGO(qed)** checks *every branch* mathematically and finds `balance = 0, amount = 1 -> -1` on its own.
 
 ```python
 from algo_qed import requires, ensures, verify
@@ -91,18 +87,12 @@ def withdraw(balance: int, amount: int) -> int:
 
 assert withdraw(100, 30) == 70
 assert withdraw(50, 50) == 0
-print("withdraw(100, 30) =", withdraw(100, 30))
-print("withdraw(50, 50)  =", withdraw(50, 50))
-print("withdraw(0, 1)    =", withdraw(0, 1), " <- bug!")
 print(verify(withdraw))
 ```
 
 **Output:**
 
 ```text
-withdraw(100, 30) = 70
-withdraw(50, 50)  = 0
-withdraw(0, 1)    = -1  <- bug!
 ALGO(qed)
 ────────────────────────────────
 Function: withdraw
@@ -120,9 +110,9 @@ Actual result:   -1
 Reproduction:    CONFIRMED
 ```
 
-### 4. With vs Without `import algo_qed`
+### Step 4 — Fix the Bug & Prove It for All Inputs
 
-**With `import algo_qed`** (inside Python or `pytest`, proving the fixed version):
+Change `return balance - 1` to `return balance`. Now **ALGO(qed)** proves both rules hold for *every* non-negative `balance` and `amount` (not just `100, 30` and `50, 50`).
 
 ```python
 from algo_qed import requires, ensures, verify, VerificationStatus
@@ -134,7 +124,7 @@ from algo_qed import requires, ensures, verify, VerificationStatus
 def withdraw(balance: int, amount: int) -> int:
     if amount <= balance:
         return balance - amount
-    return balance
+    return balance  # fixed
 
 report = verify(withdraw)
 assert report.status == VerificationStatus.VERIFIED
@@ -156,7 +146,9 @@ Termination                  PROVEN
 Overall status: VERIFIED ∎
 ```
 
-**Without `import algo_qed`** (CLI static check — never imports or runs the file):
+### Bonus — Zero-Import Mode (no `import algo_qed` needed)
+
+You can also verify plain files from the CLI without importing `algo_qed` at all. It reads the code statically and never runs it:
 
 ```python
 # legacy.py (no import algo_qed!)
