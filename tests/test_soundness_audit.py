@@ -206,3 +206,55 @@ def bad_qed_assert(x: int) -> int:
         )
         == VerificationStatus.DISPROVEN
     )
+
+
+def test_adversarial_go_unsigned_uint32_soundness():
+    go_src = '''
+package uintaudit
+
+// @requires a <= 1000
+// @requires b <= 1000
+// @ensures result >= a
+func UAddSafe(a uint32, b uint32) uint32 {
+	return a + b
+}
+
+// @ensures result >= a
+func UAddOverflowBug(a uint32, b uint32) uint32 {
+	return a + b
+}
+
+// @ensures result <= a
+func USubUnderflowBug(a uint32, b uint32) uint32 {
+	return a - b
+}
+
+// @requires a >= b
+// @ensures result <= a
+func USubSafe(a uint32, b uint32) uint32 {
+	return a - b
+}
+
+// @requires b > 0
+// @ensures result <= a
+func UDivSafe(a uint32, b uint32) uint32 {
+	return a / b
+}
+
+// @requires a > 3000000000
+// @ensures result == true
+func UCompareHighBit(a uint32) bool {
+	return a > 1000000000
+}
+'''
+    mod = GoFrontend().parse_source(go_src)
+    verifier = Verifier(confirm_counterexamples=False)
+    by_name = {fn.name: verifier.verify_function(fn) for fn in mod.functions}
+
+    assert by_name["UAddSafe"].status == VerificationStatus.VERIFIED
+    assert by_name["UAddOverflowBug"].status == VerificationStatus.DISPROVEN
+    assert by_name["USubUnderflowBug"].status == VerificationStatus.DISPROVEN
+    assert by_name["USubSafe"].status == VerificationStatus.VERIFIED
+    assert by_name["UDivSafe"].status == VerificationStatus.VERIFIED
+    # Must treat 3000000000 as > 1000000000 (unsigned!), NOT negative (signed!)
+    assert by_name["UCompareHighBit"].status == VerificationStatus.VERIFIED

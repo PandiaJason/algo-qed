@@ -8,12 +8,16 @@ from typing import Any
 import z3
 
 
+from algo_qed.ir.types import IRType
+
+
 @dataclass
 class SymbolicState:
     """Path-sensitive symbolic state during execution of a function."""
 
     env: dict[str, Any] = field(default_factory=dict)
     old_env: dict[str, Any] = field(default_factory=dict)
+    var_types: dict[str, IRType] = field(default_factory=dict)
     path_conditions: list[z3.BoolRef] = field(default_factory=list)
     trace: list[str] = field(default_factory=list)
     modified_fields: set[str] = field(default_factory=set)
@@ -28,6 +32,7 @@ class SymbolicState:
         return SymbolicState(
             env=dict(self.env),
             old_env=dict(self.old_env),
+            var_types=dict(self.var_types),
             path_conditions=list(self.path_conditions),
             trace=list(self.trace),
             modified_fields=set(self.modified_fields),

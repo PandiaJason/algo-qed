@@ -127,11 +127,18 @@ class GoFrontend(LanguageFrontend):
             ret_type = _map_go_type(fn_data.get("return_type", "None"))
 
             c_data = fn_data.get("contract", {})
+            def _normalize_go_contract(raw: str) -> str:
+                import re
+                out = re.sub(r"\btrue\b", "True", raw)
+                out = re.sub(r"\bfalse\b", "False", out)
+                return out
             req_ir = tuple(
-                (raw, parser.parse(raw, fn_loc), fn_loc) for raw in c_data.get("requires", [])
+                (raw, parser.parse(_normalize_go_contract(raw), fn_loc), fn_loc)
+                for raw in c_data.get("requires", [])
             )
             ens_ir = tuple(
-                (raw, parser.parse(raw, fn_loc), fn_loc) for raw in c_data.get("ensures", [])
+                (raw, parser.parse(_normalize_go_contract(raw), fn_loc), fn_loc)
+                for raw in c_data.get("ensures", [])
             )
             contract = FunctionContractIR(
                 requires=req_ir,

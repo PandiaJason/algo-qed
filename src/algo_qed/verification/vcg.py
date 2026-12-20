@@ -62,6 +62,7 @@ class VerificationConditionGenerator:
             sym = _make_symbol(param.name, param.ir_type, float_mode=self.limits.float_mode)
             init_state.env[param.name] = sym
             init_state.old_env[param.name] = sym
+            init_state.var_types[param.name] = param.ir_type
             engine.input_symbols[param.name] = sym
 
         # Translate preconditions and class/method invariants
@@ -197,6 +198,7 @@ class VerificationConditionGenerator:
                 continue
             if ex.return_value is not None:
                 ex.env["result"] = ex.return_value
+                ex.var_types["result"] = func.return_type
 
             # Frame condition check (@modifies)
             if func.contract.modifies:

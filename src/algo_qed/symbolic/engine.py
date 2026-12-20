@@ -316,6 +316,19 @@ class SymbolicEngine:
         # If UNKNOWN or ERROR, conservatively treat as feasible to preserve soundness
         return res.status != SolverStatus.UNSAT
 
+    def _is_unsigned_expr(self, expr: IRExpr, state: SymbolicState) -> bool:
+        """True iff `expr` represents a fixed-width unsigned integer."""
+        if isinstance(expr.ir_type, IntType) and expr.ir_type.bit_width is not None and not expr.ir_type.signed:
+            return True
+        if isinstance(expr, Var):
+            vt = state.var_types.get(expr.name)
+            return isinstance(vt, IntType) and vt.bit_width is not None and not vt.signed
+        if isinstance(expr, BinOp):
+            return self._is_unsigned_expr(expr.left, state) or self._is_unsigned_expr(expr.right, state)
+        if isinstance(expr, Old):
+            return self._is_unsigned_expr(expr.expr, state)
+        return False
+
     def _eval_expr(
         self,
         expr: IRExpr,
@@ -428,41 +441,60 @@ class SymbolicEngine:
             # Fixed-width bit-vector integer arithmetic (Go / C++ fixed-width types)
             if z3.is_bv(left) or z3.is_bv(right):
                 bv_sort = left.sort() if z3.is_bv(left) else right.sort()
+                is_unsigned = self._is_unsigned_expr(expr.left, state) or self._is_unsigned_expr(expr.right, state)
                 if not z3.is_bv(left):
                     left = z3.BitVecVal(int(str(left)), bv_sort.size()) if z3.is_int_value(left) else z3.Int2BV(left, bv_sort.size())
                 if not z3.is_bv(right):
                     right = z3.BitVecVal(int(str(right)), bv_sort.size()) if z3.is_int_value(right) else z3.Int2BV(right, bv_sort.size())
                 if expr.op == "+":
                     if emit_safety:
+                        no_ov = (
+                            z3.BVAddNoOverflow(left, right, False)
+                            if is_unsigned
+                            else z3.And(z3.BVAddNoOverflow(left, right, True), z3.BVAddNoUnderflow(left, right))
+                        )
+                        kind_label = "unsigned" if is_unsigned else "signed"
                         self._check_implication(
                             state,
-                            z3.And(z3.BVAddNoOverflow(left, right, True), z3.BVAddNoUnderflow(left, right)),
+                            no_ov,
                             PropertyType.RUNTIME_SAFETY,
-                            f"No signed integer overflow: {expr.pretty()}",
+                            f"No {kind_label} integer overflow: {expr.pretty()}",
                             expr.location,
-                            f"Integer overflow in {expr.pretty()}",
+                            f"Integer overflow ({kind_label}) in {expr.pretty()}",
                         )
                     return left + right
                 if expr.op == "-":
                     if emit_safety:
+                        no_ov = (
+                            z3.BVSubNoUnderflow(left, right, False)
+                            if is_unsigned
+                            else z3.And(z3.BVSubNoOverflow(left, right), z3.BVSubNoUnderflow(left, right, True))
+                        )
+                        kind_label = "unsigned" if is_unsigned else "signed"
                         self._check_implication(
                             state,
-                            z3.And(z3.BVSubNoOverflow(left, right), z3.BVSubNoUnderflow(left, right, True)),
+                            no_ov,
                             PropertyType.RUNTIME_SAFETY,
-                            f"No signed integer overflow: {expr.pretty()}",
+                            f"No {kind_label} integer underflow/overflow: {expr.pretty()}",
                             expr.location,
-                            f"Integer overflow in {expr.pretty()}",
+                            f"Integer overflow/underflow ({kind_label}) in {expr.pretty()}",
                         )
                     return left - right
                 if expr.op == "*":
                     if emit_safety:
+                        no_ov = (
+                            z3.BVMulNoOverflow(left, right, False)
+                            if is_unsigned
+                            else z3.And(z3.BVMulNoOverflow(left, right, True), z3.BVMulNoUnderflow(left, right))
+                        )
+                        kind_label = "unsigned" if is_unsigned else "signed"
                         self._check_implication(
                             state,
-                            z3.And(z3.BVMulNoOverflow(left, right, True), z3.BVMulNoUnderflow(left, right)),
+                            no_ov,
                             PropertyType.RUNTIME_SAFETY,
-                            f"No signed integer overflow: {expr.pretty()}",
+                            f"No {kind_label} integer overflow: {expr.pretty()}",
                             expr.location,
-                            f"Integer overflow in {expr.pretty()}",
+                            f"Integer overflow ({kind_label}) in {expr.pretty()}",
                         )
                     return left * right
                 if expr.op in ("/", "//"):
@@ -475,7 +507,7 @@ class SymbolicEngine:
                             expr.location,
                             f"{expr.right.pretty()} != 0 (division by zero)",
                         )
-                    return left / right
+                    return z3.UDiv(left, right) if is_unsigned else (left / right)
                 if expr.op == "%":
                     if emit_safety:
                         self._check_implication(
@@ -486,7 +518,7 @@ class SymbolicEngine:
                             expr.location,
                             f"{expr.right.pretty()} != 0 (modulo by zero)",
                         )
-                    return z3.SRem(left, right)
+                    return z3.URem(left, right) if is_unsigned else z3.SRem(left, right)
                 raise UnsupportedSyntaxError(
                     f"Operator '{expr.op}' is not supported for fixed-width bit-vectors", expr.location
                 )
@@ -574,6 +606,7 @@ class SymbolicEngine:
             left = self._eval_expr(expr.left, state, emit_safety, in_old)
             clauses: list[z3.BoolRef] = []
             cur = left
+            cur_ir: IRExpr = expr.left
             for op, comp_expr in zip(expr.ops, expr.comparators):
                 right = self._eval_expr(comp_expr, state, emit_safety, in_old)
                 if z3.is_fp(cur) or z3.is_fp(right):
@@ -596,13 +629,27 @@ class SymbolicEngine:
                     else:
                         raise UnsupportedSyntaxError(f"Unsupported FP comparison '{op}'", expr.location)
                     cur = right
+                    cur_ir = comp_expr
                     continue
                 if z3.is_bv(cur) or z3.is_bv(right):
                     bv_sort = cur.sort() if z3.is_bv(cur) else right.sort()
+                    is_unsigned = self._is_unsigned_expr(cur_ir, state) or self._is_unsigned_expr(comp_expr, state)
                     if not z3.is_bv(cur):
                         cur = z3.BitVecVal(int(str(cur)), bv_sort.size()) if z3.is_int_value(cur) else z3.Int2BV(cur, bv_sort.size())
                     if not z3.is_bv(right):
                         right = z3.BitVecVal(int(str(right)), bv_sort.size()) if z3.is_int_value(right) else z3.Int2BV(right, bv_sort.size())
+                    if is_unsigned and op in ("<", "<=", ">", ">="):
+                        clauses.append(
+                            {
+                                "<": z3.ULT(cur, right),
+                                "<=": z3.ULE(cur, right),
+                                ">": z3.UGT(cur, right),
+                                ">=": z3.UGE(cur, right),
+                            }[op]
+                        )
+                        cur = right
+                        cur_ir = comp_expr
+                        continue
                 if op == "==":
                     if z3.is_bool(cur) and z3.is_int(right):
                         cur = py_bool_to_int(cur)
@@ -652,6 +699,7 @@ class SymbolicEngine:
                 else:
                     raise UnsupportedSyntaxError(f"Unsupported comparison '{op}'", expr.location)
                 cur = right
+                cur_ir = comp_expr
             return z3.And(*clauses) if len(clauses) > 1 else clauses[0]
 
         if isinstance(expr, IfExpr):
@@ -983,6 +1031,10 @@ class SymbolicEngine:
                 state.terminated = True
                 return [state]
             state.env[stmt.target] = val
+            if stmt.annotation is not None:
+                state.var_types[stmt.target] = stmt.annotation
+            elif self._is_unsigned_expr(stmt.value, state) and z3.is_bv(val):
+                state.var_types[stmt.target] = IntType(bit_width=val.sort().size(), signed=False)
             state.trace.append(f"line {stmt.location.line}: {stmt.target} = ...")
             return [state]
 
