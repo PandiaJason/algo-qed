@@ -70,6 +70,8 @@ withdraw(50, 50)  = 0
 AI tests PASSED!
 ```
 
+*No bug shows up here because neither test enters the `amount > balance` branch (`balance = 0, amount = 1`).*
+
 ### 3. Same AI-Generated Code — Checked by ALGO(qed)
 
 Adding `@requires` / `@ensures` lets Z3 check **every branch and every possible input**. Even though the unit tests still pass, ALGO(qed) catches `balance = 0, amount = 1 -> -1` immediately.
