@@ -5,19 +5,30 @@
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Deterministic formal verification for **Python**, **Go**, and **C++** backed by **Z3** — no new programming language, no LLM in the verdict path.
+**Formal verification for Python, Go, and C++ backed by Z3.**
+Write short behavioural contracts in your existing language and prove that *no input* violates them — without switching languages or trusting an LLM for the verdict.
 
-> AI generates. Humans specify. ALGO(qed) verifies.
+> **AI generates. Humans specify. ALGO(qed) verifies.**
 
-## Why ALGO(qed)?
+---
 
-Unit tests only check the inputs you thought to test — boundary bugs (`count == 0`, `""`, `INT32_MIN / -1`, rare branches) pass CI and ship. Meanwhile, AI coding agents produce code faster than humans can manually review.
+## The Problem
 
-ALGO(qed) closes that gap: you declare short behavioural contracts (`@requires`, `@ensures`, invariants), and **Z3** checks **all possible inputs** deterministically — without adopting a new language.
+Unit tests only check the few inputs you thought to write. Edge cases (`count == 0`, empty string `""`, `INT32_MIN / -1`, rare branches) slip past green test suites and ship to production. At the same time, AI coding agents generate code faster than humans can manually review.
+
+## What ALGO(qed) Does
+
+You attach short rules to a function (`@requires` for valid inputs, `@ensures` for guaranteed output). ALGO(qed) translates your code into mathematical formulas and asks **Z3**: *"Does any input break these rules?"*
+
+- **No failing input exists** → `VERIFIED ∎`
+- **A failing input exists** → `DISPROVEN` (prints the exact counterexample)
+- **Solver is unsure or hits a bound** → `BOUNDED_VERIFIED` or `INCONCLUSIVE` (never fakes a pass)
 
 <p align="center">
   <img src="docs/demo.svg?v=4" alt="ALGO(qed) catching 6 bugs that pass unit tests" width="100%"/>
 </p>
+
+---
 
 ## Installation
 
@@ -25,17 +36,21 @@ ALGO(qed) closes that gap: you declare short behavioural contracts (`@requires`,
 pip install algo-qed
 ```
 
-Optional system toolchains for Go and C++ frontends: `go` (`go/parser`) and `clang++` (`-Xclang -ast-dump=json`).
+Optional toolchains for non-Python frontends:
+- **Go**: `go` on `PATH` (uses stdlib `go/parser`)
+- **C++**: `clang++` on `PATH` (uses `-Xclang -ast-dump=json`)
+
+---
 
 ## Quickstart
 
-### Python API
+### Python
 
 ```python
 from algo_qed import requires, ensures, verify
 
-@requires("x >= 0")
-@ensures("result == x * 2")
+@requires("x >= 0")            # input contract
+@ensures("result == x * 2")    # output contract
 def double(x: int) -> int:
     return x * 2
 
@@ -55,29 +70,9 @@ Termination                  PROVEN
 Overall status: VERIFIED ∎
 ```
 
-### CLI
+### Go
 
-```bash
-# Python
-algo-qed verify examples/double.py
-algo-qed verify examples/ai_bugs_tests_miss.py
-algo-qed verify examples/double.py --float-mode ieee754 --check-proofs
-
-# Go (auto = Go signed wraparound, strict = overflow-free guarantee)
-algo-qed verify examples/go_math.go
-algo-qed verify examples/go_math.go --overflow-mode strict
-
-# C++ (signed overflow, -INT_MIN, INT_MIN / -1 treated as UB)
-algo-qed verify examples/cpp_math.cpp
-
-# Minimal 64-bit register-machine translation validation
-algo-qed validate-asm examples/double.py --function double
-
-# Machine-readable output and SMT-LIB2 export
-algo-qed verify examples/double.py --format json --export-smtlib -o report.json
-```
-
-### Go & C++ Contract Syntax
+Uses Go's defined two's-complement wraparound for signed overflow by default (`--overflow-mode auto`), or checks for overflow proactively with `--overflow-mode strict`.
 
 ```go
 // @requires x >= 0
@@ -88,6 +83,15 @@ func DoubleSafe(x int32) int32 {
 }
 ```
 
+```bash
+algo-qed verify examples/go_math.go
+algo-qed verify examples/go_math.go --overflow-mode strict
+```
+
+### C++
+
+Treats signed overflow, `-INT32_MIN`, `INT32_MIN / -1`, and `INT32_MIN % -1` as mandatory **Undefined Behaviour** failures.
+
 ```cpp
 // @requires a != -2147483648
 // @requires b != 0
@@ -97,33 +101,67 @@ int32_t div_safe(int32_t a, int32_t b) {
 }
 ```
 
-### Contract Cheat Sheet
+```bash
+algo-qed verify examples/cpp_math.cpp
+```
 
-| Contract | Purpose | Example |
+### Other Built-In Commands
+
+```bash
+# Catch floating-point rounding bugs (e.g., 0.1 + 0.2 != 0.3) and check Z3 proof DAGs
+algo-qed verify examples/double.py --float-mode ieee754 --check-proofs
+
+# Prove a pure-integer function matches a minimal 64-bit register-machine lowering
+algo-qed validate-asm examples/double.py --function double
+
+# Export JSON report and SMT-LIB2 verification conditions
+algo-qed verify examples/double.py --format json --export-smtlib -o report.json
+
+# Run the 6-bug showcase demo where naive unit tests pass 7/7
+python examples/ai_bugs_tests_miss.py
+```
+
+---
+
+## Contract Cheat Sheet
+
+| Contract | Meaning | Example |
 |---|---|---|
-| `@requires(expr)` | Input precondition | `@requires("x >= 0")` |
-| `@ensures(expr)` | Output postcondition | `@ensures("result == x * 2")` |
-| `old(expr)` | Pre-state value in postcondition | `@ensures("self.balance == old(self.balance) - amount")` |
-| `@invariant(expr)` | Class or loop boundary invariant | `@invariant("0 <= i <= n")` |
-| `@decreases(expr)` | Well-founded termination measure | `@decreases("n - i")` |
-| `@modifies(*targets)` | Allowed state mutations | `@modifies("self.balance")` |
-| `@raises(*excs)` | Permitted exceptions | `@raises("ValueError")` |
+| `@requires(expr)` | Allowed input condition | `@requires("x >= 0")` |
+| `@ensures(expr)` | Guaranteed output condition | `@ensures("result == x * 2")` |
+| `old(expr)` | Value before the function ran | `@ensures("self.balance == old(self.balance) - amount")` |
+| `@invariant(expr)` | Property held at loop/class boundaries | `@invariant("0 <= i <= n")` |
+| `@decreases(expr)` | Non-negative measure proving termination | `@decreases("n - i")` |
+| `@modifies(*targets)` | Fields the function is allowed to change | `@modifies("self.balance")` |
+| `@raises(*excs)` | Exceptions the function may raise | `@raises("ValueError")` |
 | `qed_assert(expr)` | Inline proof obligation | `qed_assert("i == n")` |
 | `forall` / `exists` | First-order quantifiers | `@ensures("forall(y, int, implies(y >= 0, result + y >= x))")` |
 
-### Adopt Incrementally
+---
 
-1. Annotate **one** critical function (billing, quota, bounds, indexing, or arithmetic) and run `algo-qed verify path/to/file.py --function name`.
-2. Add a check inside your existing test suite:
+## Adopt in 3 Steps
+
+1. **Start small** — add `@requires` / `@ensures` to one critical function (billing, quotas, indexing, bounds, math) and run `algo-qed verify file.py --function name`.
+2. **Add to `pytest`** — assert verification inside your existing tests:
    ```python
    from algo_qed import VerificationStatus, verify_file
    assert verify_file("src/quota.py")[0].status == VerificationStatus.VERIFIED
    ```
-3. Gate pull requests with the GitHub Action below (exits `1` on `DISPROVEN`).
+3. **Gate CI** — add the GitHub Action so pull requests fail if a contract is disproven (`exit 1`).
 
-### MCP Server
+### GitHub Action
 
-`algo-qed mcp` runs a zero-dependency JSON-RPC 2.0 server over stdio exposing `verify_source`, `verify_file`, and `validate_asm`.
+```yaml
+- uses: PandiaJason/algo-qed@main
+  with:
+    target: examples/double.py
+    overflow-mode: auto   # auto (C++=ub, Go=wrap) | ub | wrap | strict
+    float-mode: real      # real | ieee754
+```
+
+### MCP Server (for AI Coding Agents)
+
+`algo-qed mcp` runs a zero-dependency JSON-RPC 2.0 server over stdio exposing `verify_source`, `verify_file`, and `validate_asm`. The AI can call Z3, but never decides the verdict.
 
 ```json
 {
@@ -136,59 +174,60 @@ int32_t div_safe(int32_t a, int32_t b) {
 }
 ```
 
-### GitHub Action
+---
 
-```yaml
-- uses: PandiaJason/algo-qed@main
-  with:
-    target: examples/double.py
-    overflow-mode: auto   # auto | ub | wrap | strict
-    float-mode: real      # real | ieee754
-```
-
-## Architecture
+## How It Works
 
 <p align="center">
   <img src="docs/architecture.svg?v=4" alt="ALGO(qed) Verification Pipeline" width="100%"/>
 </p>
 
-All source files and contracts are parsed statically — **never imported, executed, or passed to `eval()`/`exec()`**. For each function with precondition `P`, implementation semantics `I`, and postcondition `Q`, ALGO(qed) checks satisfiability of `P ∧ I ∧ ¬Q` in Z3. Contradictory preconditions are rejected as `INVALID_CONTRACT` to prevent vacuous verification, and counterexamples for standalone Python functions are replayed in an isolated subprocess (`python -I -S`).
+1. **Static parsing** — reads source files and contracts without importing or running them (`eval()` and `exec()` are never used).
+2. **Typed IR & semantics** — lowers Python, Go, or C++ into a shared IR while keeping language rules distinct (arbitrary-precision Python `int`, Go wraparound vs C++ UB).
+3. **Verification conditions** — builds `P ∧ I ∧ ¬Q` obligations for contracts, division/bounds safety, loops, termination, and frame conditions.
+4. **Z3 solving & replay** — rejects contradictory preconditions (`INVALID_CONTRACT`), replays Python counterexamples in an isolated `python -I -S` subprocess, and preserves `UNKNOWN` as `INCONCLUSIVE`.
+
+---
 
 ## Status & Limitations
 
-ALGO(qed) is `v0.1.0` (experimental). Supported subsets and known limits are documented explicitly in [docs/capability_matrix.md](docs/capability_matrix.md) and [docs/security_and_tcb.md](docs/security_and_tcb.md).
+ALGO(qed) is `v0.1.0` (experimental). Supported subsets and known limits are documented in [docs/capability_matrix.md](docs/capability_matrix.md) and [docs/security_and_tcb.md](docs/security_and_tcb.md).
 
 | Component | Status | Scope |
 |---|---|---|
 | Python frontend | Implemented | Int, bool, str, sequences, branches, loops, invariants, `decreases`, `old`, `modifies`, quantifiers, exceptions |
-| Go frontend | Subset | `go/parser`, fixed-width signed/unsigned bit-vectors, `auto` (wrap) vs `strict` overflow |
-| C++ frontend | Subset | Clang JSON AST, fixed-width signed/unsigned bit-vectors, signed overflow / `-INT_MIN` / `INT_MIN / -1` UB |
+| Go frontend | Subset | `go/parser`, signed/unsigned bit-vectors, `auto` (wrap) vs `strict` overflow |
+| C++ frontend | Subset | Clang JSON AST, signed/unsigned bit-vectors, signed overflow / `-INT_MIN` / `INT_MIN / -1` UB |
 | IEEE 754 `Float64` | Opt-in | `--float-mode ieee754` (`RNE` rounding) |
-| Proof DAG checker | Partial | Verifies `asserted`, `mp`, `trans`, `symm`, root `false`; lists un-reproved `trusted_rules` |
+| Proof DAG checker | Partial | Checks `asserted`, `mp`, `trans`, `symm`, root `false`; lists un-reproved `trusted_rules` |
 | Machine-code validator | Restricted | Modeled 64-bit register ISA (`MOV/ADD/SUB/IMUL/NEG/CMP/J*/RET`) |
 | `cvc5` backend | Planned | Raises `BackendUnavailableError` |
 | Complex heap aliasing | Unsupported | Explicitly returns `UNSUPPORTED` |
 
 Unannotated loops are bounded and reported as `BOUNDED_VERIFIED` — never `VERIFIED`.
 
+---
+
 ## Exit Codes
 
 | Code | Status | Meaning |
 |---:|---|---|
 | `0` | `VERIFIED` / `BOUNDED_VERIFIED` | All checked obligations passed (bounded if loop limit applies) |
-| `1` | `DISPROVEN` | Counterexample violates a contract or safety obligation |
+| `1` | `DISPROVEN` | A counterexample breaks a contract or safety check |
 | `2` | `INVALID_CONTRACT` | Malformed, unsafe, or contradictory precondition |
 | `3` | `INCONCLUSIVE` | Solver returned `UNKNOWN`, timed out, or hit a resource limit |
-| `4` | `UNSUPPORTED` | Source construct is not implemented |
+| `4` | `UNSUPPORTED` | Source uses an unmodeled feature |
 | `5` | `ERROR` | Internal verification error |
+
+---
 
 ## Documentation
 
-- [Architecture](docs/architecture.md)
-- [Semantic Specification](docs/semantics.md)
-- [Security & Trusted Computing Base](docs/security_and_tcb.md)
-- [Capability Matrix](docs/capability_matrix.md)
-- [Changelog](CHANGELOG.md)
+- [Architecture](docs/architecture.md) — system layers and data flow
+- [Semantic Specification](docs/semantics.md) — formal rules and soundness limits
+- [Security & Trusted Computing Base](docs/security_and_tcb.md) — threat model, sandbox, and TCB
+- [Capability Matrix](docs/capability_matrix.md) — implemented vs planned features
+- [Changelog](CHANGELOG.md) — release history
 
 ## Development
 
@@ -200,7 +239,7 @@ pip install -e ".[dev]"
 pytest -v
 ```
 
-Report soundness bugs (any case where an incorrect program is reported as `VERIFIED`) using the *Soundness Bug* issue template. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+Soundness bugs (any case where an incorrect program is reported as `VERIFIED`) are our **#1 priority** — please report them with the *Soundness Bug* issue template. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## Inspiration
 
