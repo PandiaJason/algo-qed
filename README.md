@@ -21,7 +21,7 @@
 Every function below passes happy-path unit tests cleanly. **ALGO(qed)** checks *all possible inputs* with Z3 and breaks all 6 in under a second:
 
 <p align="center">
-  <img src="docs/demo.svg" alt="ALGO(qed) Terminal Demo" width="100%"/>
+  <img src="docs/demo.svg?v=4" alt="ALGO(qed) Terminal Demo" width="100%"/>
 </p>
 
 ```bash
@@ -36,7 +36,7 @@ No fuzzing. No guessing. No LLM in the verification loop.
 ## Architecture
 
 <p align="center">
-  <img src="docs/architecture.svg" alt="ALGO(qed) Verification Pipeline" width="100%"/>
+  <img src="docs/architecture.svg?v=4" alt="ALGO(qed) Verification Pipeline" width="100%"/>
 </p>
 
 ALGO(qed) is **deterministic and AI-independent**. For every function with precondition `P`, implementation semantics `I`, and postcondition `Q`, it checks satisfiability of `P ∧ I ∧ ¬Q` via **Z3**:
