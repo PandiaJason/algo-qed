@@ -16,7 +16,11 @@ No new programming language. No LLM deciding the verdict.
 
 ## The Problem
 
-Unit tests only check the few inputs you thought to write. Edge cases (`count == 0`, empty string `""`, `INT32_MIN / -1`, rare branches) slip past green test suites and ship to production. At the same time, AI coding agents generate code faster than humans can manually review.
+**Passing tests does not mean your code has no bugs.**
+
+Tests only check the handful of examples you remembered to write — they can never try every possible number, string, or edge case. Meanwhile, AI writes code faster than anyone can read line by line, so small mistakes slip straight into real apps.
+
+**ALGO(qed)** fixes this by checking *every possible input* with math instead of guessing a few examples.
 
 ## Step-by-Step Example: Manual vs AI vs ALGO(qed)
 
