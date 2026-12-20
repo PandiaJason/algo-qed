@@ -188,6 +188,18 @@ See [capability_matrix.md](docs/capability_matrix.md) and [security_and_tcb.md](
 - [Capability & Limitation Matrix](docs/capability_matrix.md)
 - [Changelog](CHANGELOG.md)
 
+## Roadmap
+
+- [x] Python AST frontend, exact `//`/`%` semantics, inductive loops, `@decreases`, `old`, `@modifies`, quantifiers
+- [x] Go frontend (`go/parser`) with language-accurate signed wraparound (`auto`) vs `strict` overflow mode
+- [x] C++ frontend (Clang JSON AST) catching signed overflow, `-INT_MIN`, `INT_MIN / -1`, and `INT_MIN % -1` UB
+- [x] Opt-in IEEE 754 `Float64` mode, proof DAG structural checker, minimal 64-bit ASM translation validator
+- [x] Zero-dependency stdio MCP server (`algo-qed mcp`), GitHub Action (`action.yml`), PyPI `0.1.0`
+- [ ] cvc5 dual-solver cross-checking
+- [ ] Deeper proof-kernel checking (shrinking `trusted_rules`)
+- [ ] Go slices/loops & C++ pointers/arrays
+- [ ] Expanded differential fuzzing & mutation testing
+
 ## Related Projects
 
 Part of the same engineering push for faster, safer systems software:
@@ -208,5 +220,11 @@ pytest -v
 ```
 
 Licensed under the [MIT License](LICENSE).
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=PandiaJason/algo-qed&type=Date)](https://star-history.com/#PandiaJason/algo-qed&Date)
+
+<p align="center"><b>If ALGO(qed) caught a bug your tests missed, consider giving it a star ⭐</b></p>
 
 <p align="center"><b>ALGO(qed) — Beyond testing. Towards proof. ∎</b></p>
