@@ -32,12 +32,16 @@ def withdraw(balance: int, amount: int) -> int:
 
 assert withdraw(100, 30) == 70
 assert withdraw(50, 50) == 0
+print("withdraw(100, 30) =", withdraw(100, 30))
+print("withdraw(50, 50)  =", withdraw(50, 50))
 print("Manual tests PASSED!")
 ```
 
 **Output:**
 
 ```text
+withdraw(100, 30) = 70
+withdraw(50, 50)  = 0
 Manual tests PASSED!
 ```
 
@@ -53,12 +57,16 @@ def withdraw(balance: int, amount: int) -> int:
 
 assert withdraw(100, 30) == 70
 assert withdraw(50, 50) == 0
+print("withdraw(100, 30) =", withdraw(100, 30))
+print("withdraw(50, 50)  =", withdraw(50, 50))
 print("AI tests PASSED!")
 ```
 
 **Output:**
 
 ```text
+withdraw(100, 30) = 70
+withdraw(50, 50)  = 0
 AI tests PASSED!
 ```
 
@@ -79,15 +87,18 @@ def withdraw(balance: int, amount: int) -> int:
 
 assert withdraw(100, 30) == 70
 assert withdraw(50, 50) == 0
-print("Unit tests PASSED!")
-
+print("withdraw(100, 30) =", withdraw(100, 30))
+print("withdraw(50, 50)  =", withdraw(50, 50))
+print("withdraw(0, 1)    =", withdraw(0, 1), " <- bug!")
 print(verify(withdraw))
 ```
 
 **Output:**
 
 ```text
-Unit tests PASSED!
+withdraw(100, 30) = 70
+withdraw(50, 50)  = 0
+withdraw(0, 1)    = -1  <- bug!
 ALGO(qed)
 ────────────────────────────────
 Function: withdraw
@@ -126,6 +137,8 @@ assert report.status == VerificationStatus.VERIFIED
 print(report)
 ```
 
+**Output:**
+
 ```text
 ALGO(qed)
 ────────────────────────────────
@@ -150,6 +163,8 @@ def split_bill(total: int, people: int) -> int:
 ```bash
 algo-qed verify legacy.py --function split_bill
 ```
+
+**Output:**
 
 ```text
 ALGO(qed)
@@ -215,6 +230,8 @@ def double(x: int) -> int:
 
 print(verify(double))
 ```
+
+**Output:**
 
 ```text
 ALGO(qed)
