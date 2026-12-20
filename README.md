@@ -6,7 +6,9 @@
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Formal verification for Python, Go, and C++ backed by Z3.**
-Write short behavioural contracts in your existing language and prove that *no input* violates them — without switching languages or trusting an LLM for the verdict.
+When you read code, you trace each branch in your head and ask *"Wait — what if `balance = 0` and `amount = 1`?"* **ALGO(qed)** automates that exact mental proof — it never gets tired, never skips a branch, and never misses edge cases like `987654321012345` or `-2147483648 / -1`.
+
+No new programming language. No LLM deciding the verdict.
 
 > **AI generates. Humans specify. ALGO(qed) verifies.**
 
