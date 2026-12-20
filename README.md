@@ -60,6 +60,7 @@ assert withdraw(50, 50) == 0
 print("withdraw(100, 30) =", withdraw(100, 30))
 print("withdraw(50, 50)  =", withdraw(50, 50))
 print("AI tests PASSED!")
+print("withdraw(0, 1)    =", withdraw(0, 1), " <- hidden bug!")
 ```
 
 **Output:**
@@ -68,6 +69,7 @@ print("AI tests PASSED!")
 withdraw(100, 30) = 70
 withdraw(50, 50)  = 0
 AI tests PASSED!
+withdraw(0, 1)    = -1  <- hidden bug!
 ```
 
 *No bug shows up here because neither test enters the `amount > balance` branch (`balance = 0, amount = 1`).*
