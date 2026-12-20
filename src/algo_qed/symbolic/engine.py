@@ -393,6 +393,18 @@ class SymbolicEngine:
                     operand = py_bool_to_int(operand)
                 if z3.is_fp(operand):
                     return z3.fpNeg(operand)
+                if z3.is_bv(operand) and not self._is_unsigned_expr(expr.operand, state):
+                    if emit_safety:
+                        bits = operand.sort().size()
+                        min_signed = z3.BitVecVal(1 << (bits - 1), bits)
+                        self._check_implication(
+                            state,
+                            operand != min_signed,
+                            PropertyType.RUNTIME_SAFETY,
+                            f"No signed negation overflow: {expr.operand.pretty()} != INT{bits}_MIN",
+                            expr.location,
+                            f"Signed negation overflow on {expr.operand.pretty()} (INT{bits}_MIN)",
+                        )
                 return -operand
             if expr.op == "+":
                 if z3.is_bool(operand):
@@ -499,25 +511,49 @@ class SymbolicEngine:
                     return left * right
                 if expr.op in ("/", "//"):
                     if emit_safety:
+                        bits = bv_sort.size()
                         self._check_implication(
                             state,
-                            right != z3.BitVecVal(0, bv_sort.size()),
+                            right != z3.BitVecVal(0, bits),
                             PropertyType.RUNTIME_SAFETY,
                             f"Division divisor non-zero: {expr.right.pretty()} != 0",
                             expr.location,
                             f"{expr.right.pretty()} != 0 (division by zero)",
                         )
+                        if not is_unsigned:
+                            min_signed = z3.BitVecVal(1 << (bits - 1), bits)
+                            neg_one = z3.BitVecVal(-1, bits)
+                            self._check_implication(
+                                state,
+                                z3.Not(z3.And(left == min_signed, right == neg_one)),
+                                PropertyType.RUNTIME_SAFETY,
+                                f"No signed division overflow: not ({expr.left.pretty()} == INT{bits}_MIN and {expr.right.pretty()} == -1)",
+                                expr.location,
+                                f"Signed division overflow (INT{bits}_MIN / -1) in {expr.pretty()}",
+                            )
                     return z3.UDiv(left, right) if is_unsigned else (left / right)
                 if expr.op == "%":
                     if emit_safety:
+                        bits = bv_sort.size()
                         self._check_implication(
                             state,
-                            right != z3.BitVecVal(0, bv_sort.size()),
+                            right != z3.BitVecVal(0, bits),
                             PropertyType.RUNTIME_SAFETY,
                             f"Modulo divisor non-zero: {expr.right.pretty()} != 0",
                             expr.location,
                             f"{expr.right.pretty()} != 0 (modulo by zero)",
                         )
+                        if not is_unsigned:
+                            min_signed = z3.BitVecVal(1 << (bits - 1), bits)
+                            neg_one = z3.BitVecVal(-1, bits)
+                            self._check_implication(
+                                state,
+                                z3.Not(z3.And(left == min_signed, right == neg_one)),
+                                PropertyType.RUNTIME_SAFETY,
+                                f"No signed remainder overflow: not ({expr.left.pretty()} == INT{bits}_MIN and {expr.right.pretty()} == -1)",
+                                expr.location,
+                                f"Signed remainder overflow (INT{bits}_MIN % -1) in {expr.pretty()}",
+                            )
                     return z3.URem(left, right) if is_unsigned else z3.SRem(left, right)
                 raise UnsupportedSyntaxError(
                     f"Operator '{expr.op}' is not supported for fixed-width bit-vectors", expr.location

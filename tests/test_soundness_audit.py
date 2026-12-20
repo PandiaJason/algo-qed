@@ -258,3 +258,122 @@ func UCompareHighBit(a uint32) bool {
     assert by_name["UDivSafe"].status == VerificationStatus.VERIFIED
     # Must treat 3000000000 as > 1000000000 (unsigned!), NOT negative (signed!)
     assert by_name["UCompareHighBit"].status == VerificationStatus.VERIFIED
+
+
+def test_adversarial_cpp_int32_min_overflow_traps():
+    from algo_qed.api.public import verify_cpp_source
+
+    cpp_src = '''
+#include <cstdint>
+
+// @requires b != 0
+// @ensures result == a / b
+int32_t div_min_neg1_bug(int32_t a, int32_t b) {
+    return a / b;
+}
+
+// @requires b != 0
+// @ensures result == a % b
+int32_t mod_min_neg1_bug(int32_t a, int32_t b) {
+    return a % b;
+}
+
+// @requires a != -2147483648
+// @requires b != 0
+// @ensures result == a / b
+int32_t div_min_guarded_safe(int32_t a, int32_t b) {
+    return a / b;
+}
+
+// @ensures result == -a
+int32_t neg_min_bug(int32_t a) {
+    return -a;
+}
+
+// @requires a != -2147483648
+// @ensures result == -a
+int32_t neg_min_guarded_safe(int32_t a) {
+    return -a;
+}
+'''
+    reports = {r.function_name: r for r in verify_cpp_source(cpp_src)}
+
+    assert reports["div_min_neg1_bug"].status == VerificationStatus.DISPROVEN
+    assert reports["div_min_neg1_bug"].counterexamples[0].inputs == {"a": -2147483648, "b": -1}
+    assert reports["mod_min_neg1_bug"].status == VerificationStatus.DISPROVEN
+    assert reports["mod_min_neg1_bug"].counterexamples[0].inputs == {"a": -2147483648, "b": -1}
+    assert reports["div_min_guarded_safe"].status == VerificationStatus.VERIFIED
+    assert reports["neg_min_bug"].status == VerificationStatus.DISPROVEN
+    assert reports["neg_min_bug"].counterexamples[0].inputs == {"a": -2147483648}
+    assert reports["neg_min_guarded_safe"].status == VerificationStatus.VERIFIED
+
+
+def test_mutation_suite_catches_all_injected_bugs():
+    mutations = [
+        '''
+@requires("lo <= hi")
+@ensures("lo <= result <= hi")
+def clamp_mut(x: int, lo: int, hi: int) -> int:
+    if x < lo:
+        return lo - 1
+    if x > hi:
+        return hi
+    return x
+''',
+        '''
+@requires("x >= 0")
+@ensures("result == x * 2")
+def double_mut(x: int) -> int:
+    return x * 2 + 1
+''',
+        '''
+@requires("b >= 0")
+@ensures("result >= 0")
+def div_mut(a: int, b: int) -> int:
+    if b >= 0:
+        return a // b
+    return 0
+''',
+        '''
+@requires("len(s) >= 1")
+@ensures("len(result) == 1")
+def idx_mut(s: str) -> str:
+    return s[len(s)]
+''',
+        '''
+@requires("b > 0")
+@ensures("0 <= result < b")
+def mod_mut(a: int, b: int) -> int:
+    return a % b - 1
+''',
+        '''
+@modifies("self.a")
+@ensures("result == 0")
+def frame_mut(self) -> int:
+    self.a = 1
+    self.b = 2
+    return 0
+''',
+        '''
+@requires("n >= 0")
+@ensures("result == n")
+def loop_mut(n: int) -> int:
+    i = 0
+    while i < n:
+        invariant("0 <= i <= n")
+        decreases("n - i")
+        i = i + 1
+    return i + 1
+''',
+        '''
+@requires("n >= 0")
+@ensures("result == 0")
+@decreases("n")
+def rec_mut(n: int) -> int:
+    if n == 0:
+        return 1
+    return rec_mut(n - 1)
+''',
+    ]
+    for src in mutations:
+        assert _status(src) == VerificationStatus.DISPROVEN
