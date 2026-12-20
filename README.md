@@ -367,6 +367,14 @@ python examples/ai_bugs_tests_miss.py
 3. **Verification conditions** — builds `P ∧ I ∧ ¬Q` obligations for contracts, division/bounds safety, loops, termination, and frame conditions.
 4. **Z3 solving & replay** — rejects contradictory preconditions (`INVALID_CONTRACT`), replays Python counterexamples in an isolated `python -I -S` subprocess, and preserves `UNKNOWN` as `INCONCLUSIVE`.
 
+### Step-by-Step Math on `withdraw`
+
+1. **Check input rules are possible**: `balance >= 0 ∧ amount >= 0` is satisfiable (`balance = 0, amount = 0`) → **Precondition PASS**.
+2. **Path A (`amount <= balance`)**: asks Z3 if `balance >= 0 ∧ amount >= 0 ∧ amount <= balance ∧ ¬(balance - amount >= 0)` has a solution → **`UNSAT`** (impossible → **PROVEN**).
+3. **Path B (`amount > balance`)**: asks Z3 if `balance >= 0 ∧ amount >= 0 ∧ amount > balance ∧ ¬(balance - 1 >= 0)` has a solution → **`SAT`**: `balance = 0, amount = 1` gives `-1`.
+4. **Sandbox replay**: runs `withdraw(0, 1)` in `python -I -S`, gets `-1` → **`DISPROVEN` (`CONFIRMED`)**.
+5. Changing `return balance - 1` to `return balance` makes Path B **`UNSAT`** too → **`VERIFIED ∎`**.
+
 ---
 
 ## Status & Limitations
