@@ -212,35 +212,7 @@ Optional toolchains for non-Python frontends:
 
 ---
 
-## Quickstart
-
-### Python
-
-```python
-from algo_qed import requires, ensures, verify
-
-@requires("x >= 0")            # input contract
-@ensures("result == x * 2")    # output contract
-def double(x: int) -> int:
-    return x * 2
-
-print(verify(double))
-```
-
-**Output:**
-
-```text
-ALGO(qed)
-────────────────────────────────
-Function: double
-
-Precondition satisfiability  PASS
-Postcondition                PROVEN
-Runtime safety               PROVEN
-Termination                  PROVEN
-
-Overall status: VERIFIED ∎
-```
+## More Languages & Commands
 
 ### Go
 
@@ -311,15 +283,7 @@ python examples/ai_bugs_tests_miss.py
 
 ---
 
-## Adopt in 3 Steps
-
-1. **Start small** — add `@requires` / `@ensures` to one critical function (billing, quotas, indexing, bounds, math) and run `algo-qed verify file.py --function name`.
-2. **Add to `pytest`** — assert verification inside your existing tests:
-   ```python
-   from algo_qed import VerificationStatus, verify_file
-   assert verify_file("src/quota.py")[0].status == VerificationStatus.VERIFIED
-   ```
-3. **Gate CI** — add the GitHub Action so pull requests fail if a contract is disproven (`exit 1`).
+## Integration
 
 ### GitHub Action
 
@@ -371,7 +335,7 @@ python examples/ai_bugs_tests_miss.py
 
 ## Status & Limitations
 
-ALGO(qed) is `v0.1.0` (experimental). Supported subsets and known limits are documented in [docs/capability_matrix.md](docs/capability_matrix.md) and [docs/security_and_tcb.md](docs/security_and_tcb.md).
+ALGO(qed) is `v0.1.1` (experimental). Supported subsets and known limits are documented in [docs/capability_matrix.md](docs/capability_matrix.md) and [docs/security_and_tcb.md](docs/security_and_tcb.md).
 
 | Component | Status | Scope |
 |---|---|---|
