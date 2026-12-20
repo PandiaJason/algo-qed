@@ -1,0 +1,40 @@
+name: Soundness Bug
+description: Report a case where ALGO(qed) falsely reports VERIFIED on an incorrect program.
+title: "[soundness]: "
+labels: ["soundness", "bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Soundness bugs are **#1 priority**. Thank you for trying to break ALGO(qed)!
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options:
+        - Python
+        - Go
+        - C++
+        - Machine-code validator
+    validations:
+      required: true
+  - type: textarea
+    id: snippet
+    attributes:
+      label: Minimal Reproducer
+      description: Paste the function and contract where ALGO(qed) returned an unsound verdict.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs Actual Verdict
+      description: What verdict should have been returned, and what concrete input breaks the contract?
+    validations:
+      required: true
+  - type: input
+    id: flags
+    attributes:
+      label: CLI Flags / Version
+      placeholder: "e.g., algo-qed 0.1.0, --overflow-mode auto --float-mode real"

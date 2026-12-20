@@ -20,21 +20,13 @@
 
 Every function below passes happy-path unit tests cleanly. **ALGO(qed)** checks *all possible inputs* with Z3 and breaks all 6 in under a second:
 
+<p align="center">
+  <img src="docs/demo.svg" alt="ALGO(qed) Terminal Demo" width="100%"/>
+</p>
+
 ```bash
 pip install algo-qed
 python examples/ai_bugs_tests_miss.py
-```
-
-```text
-Happy-path unit tests: 7/7 PASSED ✓
-Now asking ALGO(qed) to prove all 6 functions for ALL inputs...
-
-  cache_insert     -> DISPROVEN  counterexample={'size': 1, 'capacity': 1}
-  cd_parent        -> DISPROVEN  counterexample={'depth': 0}
-  avg_floor        -> DISPROVEN  counterexample={'total': 0, 'count': 0}
-  clamp_typo       -> DISPROVEN  counterexample={'x': -1, 'lo': 0, 'hi': 0}
-  rare_backdoor    -> DISPROVEN  counterexample={'x': 987654321012345}
-  first_char       -> DISPROVEN  counterexample={'s': ''}
 ```
 
 No fuzzing. No guessing. No LLM in the verification loop.
@@ -205,7 +197,7 @@ Part of the same engineering push for faster, safer systems software:
 
 ## Contributing & License
 
-Issues, soundness bug reports (especially any case where ALGO(qed) wrongly reports `VERIFIED`), and PRs are very welcome.
+Issues, **soundness bug reports** (especially any case where ALGO(qed) wrongly reports `VERIFIED`), and PRs are very welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ```bash
 git clone https://github.com/PandiaJason/algo-qed.git
