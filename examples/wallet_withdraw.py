@@ -1,4 +1,9 @@
-"""Real-world example: Manual tests vs buggy AI code vs ALGO(qed) proof."""
+"""Real-world example: Manual tests vs buggy AI code vs ALGO(qed) proof.
+
+Run directly:
+    python examples/wallet_withdraw.py
+    algo-qed verify examples/wallet_withdraw.py
+"""
 
 from algo_qed import ensures, requires, verify
 
@@ -7,7 +12,7 @@ from algo_qed import ensures, requires, verify
 @requires("amount >= 0")
 @ensures("result >= 0")
 def withdraw_buggy(balance: int, amount: int) -> int:
-    """BUGGY: passes naive tests where amount <= balance, but goes negative otherwise."""
+    """BUGGY: passes naive tests (amount <= balance), yet returns negative when amount > balance."""
     if amount <= balance:
         return balance - amount
     return balance - amount
@@ -18,20 +23,26 @@ def withdraw_buggy(balance: int, amount: int) -> int:
 @ensures("result >= 0")
 @ensures("result == balance - amount if amount <= balance else result == balance")
 def withdraw_fixed(balance: int, amount: int) -> int:
-    """FIXED: mathematically proven for all non-negative balance and amount."""
+    """FIXED: proven for all balance >= 0 and amount >= 0."""
     if amount <= balance:
         return balance - amount
     return balance
 
 
 if __name__ == "__main__":
-    # Both functions pass happy-path unit tests!
+    # 1. Happy-path unit tests pass on BOTH the buggy and fixed versions!
     assert withdraw_buggy(100, 30) == 70
     assert withdraw_buggy(50, 50) == 0
     assert withdraw_fixed(100, 30) == 70
     assert withdraw_fixed(50, 50) == 0
-    print("Happy-path unit tests passed for BOTH functions.\n")
+    print("Happy-path tests PASSED!")
 
+    # 2. Manual check of the counterexample ALGO(qed) discovers:
+    print("withdraw_buggy(0, 1) =", withdraw_buggy(0, 1))  # -1 (BUG!)
+    print("withdraw_fixed(0, 1) =", withdraw_fixed(0, 1))  #  0 (OK!)
+    print()
+
+    # 3. Formal verification with ALGO(qed) / Z3:
     print(verify(withdraw_buggy))
     print()
     print(verify(withdraw_fixed))

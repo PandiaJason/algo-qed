@@ -70,10 +70,11 @@ def withdraw(balance: int, amount: int) -> int:
 print(verify(withdraw))
 ```
 
-| Version | Output |
+| Version | Result |
 |---|---|
-| Buggy AI code | `DISPROVEN` — `balance = 0, amount = 1` → `Actual result: -1` (`CONFIRMED`) |
-| Fixed code | `VERIFIED ∎` — proven for all `balance >= 0, amount >= 0` |
+| Manual unit tests | `withdraw(100, 30) == 70`, `withdraw(50, 50) == 0` → **both pass** |
+| Buggy AI code | `DISPROVEN` — `withdraw(0, 1) = -1` (`CONFIRMED` in sandbox) |
+| Fixed ALGO(qed) code | `VERIFIED ∎` — proven for all `balance >= 0, amount >= 0` |
 
 Run it locally: `python examples/wallet_withdraw.py`
 
