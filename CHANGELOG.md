@@ -5,6 +5,21 @@ All notable changes to ALGO(qed) will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-12-22
+
+### Added
+- `for x in seq:` loop lowering to indexed `ForRangeStmt` in the Python frontend.
+- Simultaneous tuple unpacking assignment (`a, b = b, a + b`) with exact temp-variable desugaring.
+- Module-level constant resolution (`ONE_SIXTH = 1.0 / 6.0`, etc.) in the Python frontend.
+- Fixed-width bitwise operators (`&`, `|`, `^`, `~`, `<<`, `>>`) for Go and C++ bit-vectors.
+- Real differential tests against compiled Go (`go run`) and C++ (`clang++`) binaries.
+- 200-case positive + 200-case mutated deterministic differential fuzzer.
+- Reproducible benchmark harnesses: CPython 3.12 stdlib (`113` functions), official OpenAI HumanEval (`164` problems), and curated edge-case suite (`30` functions) documented in `docs/benchmarks.md`.
+
+### Fixed
+- Eliminated all internal verifier errors across both CPython 3.12 stdlib (**`0 / 113 ERROR`**) and OpenAI HumanEval (**`0 / 164 ERROR`**) via Z3 sort-mismatch guards and empty-list `.append()` element typing.
+- Increased HumanEval handled problems from `22 → 30` (`+36%`) and doubled `BOUNDED_VERIFIED` (`9 → 18`).
+
 ## [0.1.2] - 2026-12-22
 
 ### Added
