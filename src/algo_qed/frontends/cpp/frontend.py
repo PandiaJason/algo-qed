@@ -398,7 +398,7 @@ class CppFrontend(LanguageFrontend):
                         location=loc,
                         ir_type=BOOL_TYPE,
                     )
-                if op in ("+", "-", "*", "/", "%"):
+                if op in ("+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>"):
                     return BinOp(op=op, left=left, right=right, location=loc)
             raise UnsupportedSyntaxError(f"Unsupported C++ binary operator '{op}'", loc)
 

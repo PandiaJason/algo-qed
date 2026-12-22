@@ -613,6 +613,12 @@ class SymbolicEngine:
             if z3.is_bool(right):
                 right = py_bool_to_int(right)
 
+            if expr.op in ("+", "-", "*"):
+                if not (z3.is_arith(left) and z3.is_arith(right)):
+                    raise UnsupportedSyntaxError(
+                        f"Operator '{expr.op}' unsupported for sorts {left.sort()} and {right.sort()}",
+                        expr.location,
+                    )
             if expr.op == "+":
                 return left + right
             if expr.op == "-":
