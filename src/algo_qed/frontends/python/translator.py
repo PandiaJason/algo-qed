@@ -367,10 +367,10 @@ class PythonFrontend(LanguageFrontend):
                     local_names.add(sub.id)
         prev_locals = getattr(self, "_fn_locals", set())
         self._fn_locals = local_names
+        self._iter_seq = 0
         body_stmts: list[IRStmt] = list(unsupported_params)
         try:
-            for stmt in body_nodes:
-                body_stmts.append(self._translate_stmt(stmt, file_path, parser))
+            body_stmts.extend(self._translate_stmt_list(body_nodes, file_path, parser))
         finally:
             self._fn_locals = prev_locals
 
@@ -450,6 +450,59 @@ class PythonFrontend(LanguageFrontend):
             remaining.append(stmt)
 
         return tuple(invariants), tuple(decreases), remaining
+
+    def _translate_stmt_list(
+        self,
+        nodes: list[ast.stmt],
+        file_path: str,
+        parser: SafeContractParser,
+    ) -> list[IRStmt]:
+        """Translate a statement block, expanding tuple unpacking assignments."""
+        out: list[IRStmt] = []
+        for node in nodes:
+            if (
+                isinstance(node, ast.Assign)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Tuple)
+                and isinstance(node.value, (ast.Tuple, ast.List))
+                and len(node.targets[0].elts) == len(node.value.elts)
+                and all(isinstance(t, ast.Name) for t in node.targets[0].elts)
+            ):
+                loc = self._loc(node, file_path)
+                try:
+                    tmp_names: list[str] = []
+                    for val_node in node.value.elts:
+                        self._iter_seq = getattr(self, "_iter_seq", 0) + 1
+                        tmp = f"__qed_unpack_{self._iter_seq}"
+                        tmp_names.append(tmp)
+                        out.append(
+                            AssignStmt(
+                                target=tmp,
+                                value=self._translate_expr(val_node, file_path),
+                                location=loc,
+                            )
+                        )
+                    for tgt_node, tmp in zip(node.targets[0].elts, tmp_names):
+                        assert isinstance(tgt_node, ast.Name)
+                        out.append(
+                            AssignStmt(
+                                target=tgt_node.id,
+                                value=Var(name=tmp, location=loc),
+                                location=loc,
+                            )
+                        )
+                    continue
+                except UnsupportedSyntaxError as exc:
+                    out.append(
+                        UnsupportedStmt(
+                            construct="tuple_unpack",
+                            reason=exc.message,
+                            location=exc.location or loc,
+                        )
+                    )
+                    continue
+            out.append(self._translate_stmt(node, file_path, parser))
+        return out
 
     def _translate_stmt(
         self,
@@ -555,15 +608,15 @@ class PythonFrontend(LanguageFrontend):
 
             if isinstance(node, ast.If):
                 cond = self._translate_expr(node.test, file_path)
-                then_b = tuple(self._translate_stmt(s, file_path, parser) for s in node.body)
-                else_b = tuple(self._translate_stmt(s, file_path, parser) for s in node.orelse)
+                then_b = tuple(self._translate_stmt_list(node.body, file_path, parser))
+                else_b = tuple(self._translate_stmt_list(node.orelse, file_path, parser))
                 return IfStmt(condition=cond, then_body=then_b, else_body=else_b, location=loc)
 
             if isinstance(node, ast.While):
                 cond = self._translate_expr(node.test, file_path)
                 invs, decs, remaining = self._extract_loop_annotations(node.body, file_path, parser)
-                body_stmts = tuple(self._translate_stmt(s, file_path, parser) for s in remaining)
-                else_b = tuple(self._translate_stmt(s, file_path, parser) for s in node.orelse)
+                body_stmts = tuple(self._translate_stmt_list(remaining, file_path, parser))
+                else_b = tuple(self._translate_stmt_list(node.orelse, file_path, parser))
                 return WhileStmt(
                     condition=cond,
                     body=body_stmts,
@@ -596,13 +649,34 @@ class PythonFrontend(LanguageFrontend):
                         stop_e = self._translate_expr(r_args[1], file_path)
                         step_e = self._translate_expr(r_args[2], file_path)
                     invs, decs, remaining = self._extract_loop_annotations(node.body, file_path, parser)
-                    body_stmts = tuple(self._translate_stmt(s, file_path, parser) for s in remaining)
+                    body_stmts = tuple(self._translate_stmt_list(remaining, file_path, parser))
                     return ForRangeStmt(
                         target=node.target.id,
                         start=start_e,
                         stop=stop_e,
                         step=step_e,
                         body=body_stmts,
+                        invariants=invs,
+                        decreases=decs,
+                        location=loc,
+                    )
+                if isinstance(node.target, ast.Name) and not node.orelse:
+                    seq_expr = self._translate_expr(node.iter, file_path)
+                    self._iter_seq = getattr(self, "_iter_seq", 0) + 1
+                    idx_name = f"__qed_iter_{self._iter_seq}"
+                    invs, decs, remaining = self._extract_loop_annotations(node.body, file_path, parser)
+                    inner_stmts = tuple(self._translate_stmt_list(remaining, file_path, parser))
+                    bind_stmt = AssignStmt(
+                        target=node.target.id,
+                        value=Index(target=seq_expr, index=Var(name=idx_name, location=loc), location=loc),
+                        location=loc,
+                    )
+                    return ForRangeStmt(
+                        target=idx_name,
+                        start=Const(value=0, ir_type=INT_TYPE, location=loc),
+                        stop=Call(func_name="len", args=(seq_expr,), location=loc),
+                        step=Const(value=1, ir_type=INT_TYPE, location=loc),
+                        body=(bind_stmt, *inner_stmts),
                         invariants=invs,
                         decreases=decs,
                         location=loc,

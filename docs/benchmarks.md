@@ -70,15 +70,17 @@ Un-cherry-picked scan of all **164 canonical solutions** from OpenAI's public `H
 python benchmarks/humaneval_audit.py
 ```
 
-Total elapsed: **`8300.72 ms`** (**`0.06 ms`** median per problem).
+Total elapsed: **`9726.56 ms`** (**`0.06 ms`** median per problem).
 
 | Verdict | Count | Share |
 |---|---:|---:|
 | `VERIFIED` | `9` | `5.5%` |
-| `BOUNDED_VERIFIED` | `10` | `6.1%` |
+| `BOUNDED_VERIFIED` | `18` | `11.0%` |
 | `DISPROVEN` | `3` | `1.8%` |
-| `UNSUPPORTED` | `142` | `86.6%` |
+| `UNSUPPORTED` | `134` | `81.7%` |
 | `ERROR` | `0` | `0.0%` |
+
+<sub>After adding `for x in seq:` loops and simultaneous tuple unpacking, handled problems rose from `22 → 30` (`+36%`) and `BOUNDED_VERIFIED` doubled (`9 → 18`) while keeping **`0` errors**.</sub>
 
 ### Real Counterexamples Found in Canonical Solutions (Without Preconditions)
 

@@ -357,6 +357,34 @@ def withdraw_fixed(balance: int, amount: int) -> int:
     assert by_name["withdraw_fixed"].status == VerificationStatus.VERIFIED
 
 
+def test_tuple_unpacking_and_for_in_seq_loop():
+    swap_rep = verify_source(
+        '''
+# @requires a >= 0
+# @requires b >= 0
+# @ensures result == old(a) - old(b)
+def swap_diff(a: int, b: int) -> int:
+    a, b = b, a
+    return b - a
+'''
+    )[0]
+    assert swap_rep.status == VerificationStatus.VERIFIED
+
+    seq_rep = verify_source(
+        '''
+from typing import List
+
+# @ensures result >= 0
+def count_items(items: List[int]) -> int:
+    total = 0
+    for x in items:
+        total = total + 1
+    return total
+'''
+    )[0]
+    assert seq_rep.status == VerificationStatus.BOUNDED_VERIFIED
+
+
 def test_examples_all_match_expected_outcomes():
     expected = {
         "double": VerificationStatus.VERIFIED,
