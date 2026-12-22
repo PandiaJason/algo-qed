@@ -145,6 +145,63 @@ def _extract_comment_contracts(
     return spec
 
 
+def _eval_const_ast(node: ast.expr, known: dict[str, int | float | bool | str]) -> int | float | bool | str | None:
+    """Safely evaluate pure literal/constant arithmetic AST nodes (never uses eval())."""
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, (int, float, bool, str)):
+            return node.value
+        return None
+    if isinstance(node, ast.Name) and node.id in known:
+        return known[node.id]
+    if isinstance(node, ast.UnaryOp):
+        v = _eval_const_ast(node.operand, known)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            if isinstance(node.op, ast.USub):
+                return -v
+            if isinstance(node.op, ast.UAdd):
+                return +v
+        return None
+    if isinstance(node, ast.BinOp):
+        l = _eval_const_ast(node.left, known)
+        r = _eval_const_ast(node.right, known)
+        if isinstance(l, (int, float)) and isinstance(r, (int, float)) and not isinstance(l, bool) and not isinstance(r, bool):
+            if isinstance(node.op, ast.Add):
+                return l + r
+            if isinstance(node.op, ast.Sub):
+                return l - r
+            if isinstance(node.op, ast.Mult):
+                return l * r
+            if isinstance(node.op, ast.Div) and r != 0:
+                return l / r
+            if isinstance(node.op, ast.FloorDiv) and r != 0:
+                return l // r
+            if isinstance(node.op, ast.Mod) and r != 0:
+                return l % r
+        return None
+    return None
+
+
+def _extract_module_constants(body: list[ast.stmt]) -> dict[str, int | float | bool | str]:
+    """Collect simple module-level constant assignments (e.g. ONE_SIXTH = 1.0 / 6.0)."""
+    consts: dict[str, int | float | bool | str] = {}
+    for stmt in body:
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+            name = stmt.targets[0].id
+            val = _eval_const_ast(stmt.value, consts)
+            if val is not None:
+                consts[name] = val
+            else:
+                consts.pop(name, None)
+        elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value is not None:
+            name = stmt.target.id
+            val = _eval_const_ast(stmt.value, consts)
+            if val is not None:
+                consts[name] = val
+            else:
+                consts.pop(name, None)
+    return consts
+
+
 class PythonFrontend(LanguageFrontend):
     """Static Python AST frontend producing universal typed IR."""
 
@@ -157,10 +214,11 @@ class PythonFrontend(LanguageFrontend):
             loc = SourceLocation(file=file_path, line=exc.lineno or 1, col=exc.offset or 0)
             raise UnsupportedSyntaxError(f"Python syntax error: {exc.msg}", loc) from exc
 
-        # Collect top-level function names so contracts may reference pure helpers
+        # Collect top-level function names and simple module-level constants
         top_funcs = {
             node.name for node in tree.body if isinstance(node, ast.FunctionDef)
         }
+        self._module_consts = _extract_module_constants(tree.body)
 
         functions: list[FunctionIR] = []
         classes: list[ClassIR] = []
@@ -302,9 +360,19 @@ class PythonFrontend(LanguageFrontend):
             body_nodes = body_nodes[1:]
 
         parser = SafeContractParser(allowed_functions=allowed_funcs)
+        local_names = {p.name for p in params}
+        for bnode in body_nodes:
+            for sub in ast.walk(bnode):
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store):
+                    local_names.add(sub.id)
+        prev_locals = getattr(self, "_fn_locals", set())
+        self._fn_locals = local_names
         body_stmts: list[IRStmt] = list(unsupported_params)
-        for stmt in body_nodes:
-            body_stmts.append(self._translate_stmt(stmt, file_path, parser))
+        try:
+            for stmt in body_nodes:
+                body_stmts.append(self._translate_stmt(stmt, file_path, parser))
+        finally:
+            self._fn_locals = prev_locals
 
         is_recursive = self._detect_recursion(node.name, node.body)
         func_source = ast.get_source_segment(source, node) or ""
@@ -623,6 +691,18 @@ class PythonFrontend(LanguageFrontend):
             )
 
         if isinstance(node, ast.Name):
+            consts = getattr(self, "_module_consts", {})
+            fn_locals = getattr(self, "_fn_locals", set())
+            if node.id in consts and node.id not in fn_locals:
+                val = consts[node.id]
+                if isinstance(val, bool):
+                    return Const(value=val, ir_type=BOOL_TYPE, location=loc)
+                if isinstance(val, int):
+                    return Const(value=val, ir_type=INT_TYPE, location=loc)
+                if isinstance(val, float):
+                    return Const(value=val, ir_type=FLOAT_TYPE, location=loc)
+                if isinstance(val, str):
+                    return Const(value=val, ir_type=STR_TYPE, location=loc)
             return Var(name=node.id, location=loc)
 
         if isinstance(node, ast.UnaryOp):
