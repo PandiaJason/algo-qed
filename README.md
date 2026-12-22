@@ -339,9 +339,21 @@ python examples/ai_bugs_tests_miss.py
 
 ---
 
+## Empirical Benchmarks
+
+All results below are reproducible directly from `benchmarks/` — see full methodology and tables in [docs/benchmarks.md](docs/benchmarks.md).
+
+- **Before / After Bug-Fix Showcase (Python, Go, C++):** `5 / 5` `DISPROVEN` before the fix → **`5 / 5` `VERIFIED ∎`** after the fix with zero-import comment contracts (`benchmarks/before_after_fixes.py`).
+- **Narrow-Constraint & Contract 3-Way Comparison:** `ALGO(qed)` caught **`10 / 10`** bugs (`10/10` replay-confirmed, **`5/5`** clean controls `VERIFIED ∎`, `40.65 ms` median) vs Random Fuzzing (`0 / 10`) vs Hypothesis (`2 / 10`, `187.87 ms` median) (`benchmarks/contract_comparison.py`).
+- **Curated Edge-Case Suite:** `20 / 20` happy-path-passing buggy functions caught (`20/20` replay-confirmed), `10 / 10` controls `VERIFIED ∎` (`benchmarks/edge_case_suite.py`).
+- **OpenAI HumanEval (`164` canonical solutions, zero contracts):** `9 VERIFIED`, `28 BOUNDED_VERIFIED`, `4 DISPROVEN`, `123 UNSUPPORTED`, **`0 ERROR`** (`benchmarks/humaneval_audit.py`).
+- **CPython 3.12 stdlib (`113` functions, zero contracts):** `28 VERIFIED`, `14 DISPROVEN`, `71 UNSUPPORTED`, **`0 ERROR`** (`benchmarks/stdlib_audit.py`).
+
+---
+
 ## Status & Limitations
 
-ALGO(qed) is `v0.1.1` (experimental). Supported subsets and known limits are documented in [docs/capability_matrix.md](docs/capability_matrix.md) and [docs/security_and_tcb.md](docs/security_and_tcb.md).
+ALGO(qed) is `v0.1.4` (experimental). Supported subsets and known limits are documented in [docs/capability_matrix.md](docs/capability_matrix.md) and [docs/security_and_tcb.md](docs/security_and_tcb.md).
 
 | Component | Status | Scope |
 |---|---|---|
@@ -377,6 +389,7 @@ Unannotated loops are bounded and reported as `BOUNDED_VERIFIED` — never `VERI
 - [Semantic Specification](docs/semantics.md) — formal rules and soundness limits
 - [Security & Trusted Computing Base](docs/security_and_tcb.md) — threat model, sandbox, and TCB
 - [Capability Matrix](docs/capability_matrix.md) — implemented vs planned features
+- [Empirical Benchmarks](docs/benchmarks.md) — HumanEval, HumanEvalPack vs Hypothesis, CPython stdlib, and before/after proof showcase
 - [AGENTS.md](AGENTS.md) — drop-in instructions for AI coding agents (Claude Code, Cursor, Codex, Antigravity)
 - [SKILL.md](SKILL.md) — reusable agent skill definition for integrating `algo-qed` via CLI or MCP
 - [Changelog](CHANGELOG.md) — release history

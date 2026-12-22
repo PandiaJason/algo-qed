@@ -5,6 +5,24 @@ All notable changes to ALGO(qed) will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4] - 2026-12-22
+
+### Added
+- Python list comprehensions (`[expr for x in iter if cond]`, single synchronous generator) lowered soundly to `ForRangeStmt`.
+- Python reduction builtins (`sum`, `all`, `any`) over generator expressions, list comprehensions, `range(...)`, and sequences.
+- `for i, x in enumerate(seq[, start]):` loop lowering in the Python frontend.
+- Pure nested helper `def` support via `FunctionIR.nested_functions` (closures capturing enclosing locals still explicitly report `UNSUPPORTED`).
+- Homogeneous Python dictionaries (`_SymDict`) backed by Z3 value/presence arrays and exact size, modeling `DictLit`, `d[k]` (`KeyError` checks), `d[k] = v`, `d.get(k, default)`, `in`/`not in`, and `len(d)`.
+- Reproducible benchmark harnesses:
+  - `benchmarks/before_after_fixes.py` — 5/5 Python, Go, and C++ before/after bug-fix proofs.
+  - `benchmarks/contract_comparison.py` — 3-way comparison vs Random Fuzzing and Hypothesis on narrow-constraint contract bugs.
+  - `benchmarks/differential_comparison.py` — un-cherry-picked 3-way comparison on all 164 `bigcode/humanevalpack` problems.
+
+### Fixed
+- Guarded `_extract_comment_contracts` against out-of-range line indices when translating nested helper functions.
+- Reduced HumanEval `UNSUPPORTED` count (`134 → 123`), raised `BOUNDED_VERIFIED` (`18 → 28`), and caught `HumanEval/4` (`mean_absolute_deviation` division by zero on `[]`) while keeping **`0` verifier errors** on both HumanEval (`0/164`) and CPython stdlib (`0/113`).
+- Updated `README.md` version badge/prose (`v0.1.1 → v0.1.4`) and added an Empirical Benchmarks summary section.
+
 ## [0.1.3] - 2026-12-22
 
 ### Added
