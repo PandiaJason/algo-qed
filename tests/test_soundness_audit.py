@@ -378,3 +378,28 @@ def rec_mut(n: int) -> int:
     ]
     for src in mutations:
         assert _status(src) == VerificationStatus.DISPROVEN
+
+
+def test_unresolved_module_global_returns_unsupported_not_free_var():
+    rep = verify_source(
+        '''
+# @requires x >= 0
+# @ensures result >= 0
+def uses_unknown_global(x: int) -> int:
+    return x + MYSTERY_CONSTANT
+'''
+    )[0]
+    assert rep.status == VerificationStatus.UNSUPPORTED
+
+
+def test_ieee754_int_to_float64_coercion_does_not_crash():
+    rep = verify_source(
+        '''
+# @requires 0 <= x <= 1
+# @ensures result >= 0
+def float_mixed(x: float) -> float:
+    return x + 1
+''',
+        float_mode="ieee754",
+    )[0]
+    assert rep.status in (VerificationStatus.VERIFIED, VerificationStatus.DISPROVEN)

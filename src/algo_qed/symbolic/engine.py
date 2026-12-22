@@ -378,7 +378,14 @@ class SymbolicEngine:
                 return env[expr.name]
             if expr.name in state.env and in_old:
                 return state.env[expr.name]
-            # Auto-create symbolic variable if referenced in contract (e.g., object field or free var)
+            # Inside function body execution, unresolved global names (e.g. module
+            # constants not in scope) must fail explicitly as UNSUPPORTED rather
+            # than silently becoming unconstrained free symbolic variables.
+            if emit_safety and not in_old:
+                raise UnsupportedSyntaxError(
+                    f"Unresolved variable or module global '{expr.name}' is not supported",
+                    expr.location,
+                )
             sym = _make_symbol(expr.name, expr.ir_type if expr.ir_type != INT_TYPE else INT_TYPE)
             env[expr.name] = sym
             if expr.name not in self.input_symbols and not expr.name.startswith("__"):
@@ -444,9 +451,9 @@ class SymbolicEngine:
             # IEEE 754 floating-point arithmetic
             if z3.is_fp(left) or z3.is_fp(right):
                 if not z3.is_fp(left):
-                    left = z3.fpIntToFP(z3.RNE(), left, right.sort()) if z3.is_int(left) else z3.FPVal(float(str(left)), right.sort())
+                    left = z3.fpRealToFP(z3.RNE(), z3.ToReal(left), right.sort()) if z3.is_int(left) else z3.FPVal(float(str(left)), right.sort())
                 if not z3.is_fp(right):
-                    right = z3.fpIntToFP(z3.RNE(), right, left.sort()) if z3.is_int(right) else z3.FPVal(float(str(right)), left.sort())
+                    right = z3.fpRealToFP(z3.RNE(), z3.ToReal(right), left.sort()) if z3.is_int(right) else z3.FPVal(float(str(right)), left.sort())
                 rm = z3.RNE()
                 if expr.op == "+":
                     return z3.fpAdd(rm, left, right)
@@ -682,9 +689,9 @@ class SymbolicEngine:
                 right = self._eval_expr(comp_expr, state, emit_safety, in_old)
                 if z3.is_fp(cur) or z3.is_fp(right):
                     if not z3.is_fp(cur):
-                        cur = z3.fpIntToFP(z3.RNE(), cur, right.sort()) if z3.is_int(cur) else z3.FPVal(float(str(cur)), right.sort())
+                        cur = z3.fpRealToFP(z3.RNE(), z3.ToReal(cur), right.sort()) if z3.is_int(cur) else z3.FPVal(float(str(cur)), right.sort())
                     if not z3.is_fp(right):
-                        right = z3.fpIntToFP(z3.RNE(), right, cur.sort()) if z3.is_int(right) else z3.FPVal(float(str(right)), cur.sort())
+                        right = z3.fpRealToFP(z3.RNE(), z3.ToReal(right), cur.sort()) if z3.is_int(right) else z3.FPVal(float(str(right)), cur.sort())
                     if op == "==":
                         clauses.append(z3.fpEQ(cur, right))
                     elif op == "!=":
@@ -1056,6 +1063,7 @@ class SymbolicEngine:
                         status=ObligationStatus.UNSUPPORTED,
                         reason=exc.message,
                     )
+                    state.raised = "__UNSUPPORTED__"
             else:
                 state.return_value = z3.IntVal(0)
             state.trace.append(f"line {stmt.location.line}: return")

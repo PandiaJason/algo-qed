@@ -5,6 +5,16 @@ All notable changes to ALGO(qed) will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-22
+
+### Added
+- `SKILL.md` agent skill with explicit soundness guardrails (`VERIFIED` scope, `BOUNDED_VERIFIED` rule, contract immutability, meaningful correctness contracts).
+
+### Fixed
+- Replaced non-existent `z3.fpIntToFP` with `z3.fpRealToFP(z3.RNE(), z3.ToReal(x), sort)` in `--float-mode ieee754` (caught by testing against CPython 3.12's `colorsys._v`).
+- Unresolved module globals inside function bodies now report `UNSUPPORTED` explicitly instead of silently becoming unconstrained free symbolic variables.
+- `ReturnStmt` exceptions now mark `state.raised = "__UNSUPPORTED__"` so partial exit states cannot trigger bogus `DISPROVEN` verdicts.
+
 ## [0.1.1] - 2026-12-20
 
 ### Added
