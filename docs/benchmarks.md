@@ -70,29 +70,30 @@ Un-cherry-picked scan of all **164 canonical solutions** from OpenAI's public `H
 python benchmarks/humaneval_audit.py
 ```
 
-Total elapsed: **`9726.56 ms`** (**`0.06 ms`** median per problem).
+Total elapsed: **`12411.66 ms`** (**`0.08 ms`** median per problem).
 
 | Verdict | Count | Share |
 |---|---:|---:|
 | `VERIFIED` | `9` | `5.5%` |
-| `BOUNDED_VERIFIED` | `18` | `11.0%` |
-| `DISPROVEN` | `3` | `1.8%` |
-| `UNSUPPORTED` | `134` | `81.7%` |
+| `BOUNDED_VERIFIED` | `28` | `17.1%` |
+| `DISPROVEN` | `4` | `2.4%` |
+| `UNSUPPORTED` | `123` | `75.0%` |
 | `ERROR` | `0` | `0.0%` |
 
-<sub>After adding `for x in seq:` loops and simultaneous tuple unpacking, handled problems rose from `22 → 30` (`+36%`) and `BOUNDED_VERIFIED` doubled (`9 → 18`) while keeping **`0` errors**.</sub>
+<sub>Progression (zero edits, zero contracts): `22 → 30 → 41` problems handled (`BOUNDED_VERIFIED` rose `9 → 18 → 28`, `DISPROVEN` rose `3 → 4`, `UNSUPPORTED` dropped `142 → 134 → 123`) while keeping **`0` errors**.</sub>
 
 ### Real Counterexamples Found in Canonical Solutions (Without Preconditions)
 
+- **`HumanEval/4` (`mean_absolute_deviation`)** → `len(numbers) != 0 (division by zero)` with `numbers = []`
 - **`HumanEval/35` (`max_element`)** → `IndexError on l[0]` with `l = []`
 - **`HumanEval/46` (`fib4`)** → `IndexError on results[n]` with `n = -5`
 - **`HumanEval/49` (`modp`)** → `p != 0 (modulo by zero)` with `n = 1, p = 0`
 
 ### Top Coverage Blockers on HumanEval
 
-1. Non-`range()` `for` loops (`25`)
-2. List comprehensions (`22`)
-3. Nested helper `FunctionDef` (`10`)
-4. `len()` on unsupported sorts (`8`)
-5. Local `import` statements (`7`)
-6. Tuple unpacking assignment (`6`)
+1. `len()` on unsupported sorts (`8`)
+2. Local `import` statements (`7`)
+3. `sorted()` calls (`6`)
+4. `lambda` expressions (`5`)
+5. `str()` calls (`4`)
+6. `set()` / `isinstance()` / `.join()` / `list()` / tuple-target comprehensions (`3` each)

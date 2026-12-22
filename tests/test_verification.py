@@ -385,6 +385,148 @@ def count_items(items: List[int]) -> int:
     assert seq_rep.status == VerificationStatus.BOUNDED_VERIFIED
 
 
+def test_list_comprehension_and_reduction_builtins():
+    from algo_qed.frontends.python import PythonFrontend
+    from algo_qed.symbolic import SymbolicLimits
+    from algo_qed.verification import Verifier
+
+    fe = PythonFrontend()
+    verifier = Verifier(
+        limits=SymbolicLimits(max_loop_unroll=4, max_paths=32, solver_timeout_ms=1500),
+        confirm_counterexamples=False,
+    )
+
+    def _run(src: str) -> list:
+        mod = fe.parse_source(src)
+        return [verifier.verify_function(f) for f in mod.functions]
+
+    comp_rep = _run(
+        '''
+from typing import List
+
+# @ensures len(result) <= len(xs)
+def keep_positive(xs: List[int]) -> List[int]:
+    return [x for x in xs if x > 0]
+'''
+    )[0]
+    assert comp_rep.status == VerificationStatus.BOUNDED_VERIFIED
+
+    comp_bug_rep = _run(
+        '''
+from typing import List
+
+# @ensures len(result) >= 0
+def div_in_comp(xs: List[int]) -> List[int]:
+    return [10 // x for x in xs]
+'''
+    )[0]
+    assert comp_bug_rep.status == VerificationStatus.DISPROVEN
+
+    sum_rep = _run(
+        '''
+from typing import List
+
+# @ensures result >= 0
+def sum_nonneg(xs: List[int]) -> int:
+    return sum(abs(x) for x in xs)
+'''
+    )[0]
+    assert sum_rep.status == VerificationStatus.BOUNDED_VERIFIED
+
+    all_any_rep = _run(
+        '''
+from typing import List
+
+# @ensures result == True or result == False
+def all_pos(xs: List[int]) -> bool:
+    return all(x > 0 for x in xs)
+
+# @ensures result == True or result == False
+def any_neg(xs: List[int]) -> bool:
+    return any(x < 0 for x in xs)
+'''
+    )
+    assert all(r.status == VerificationStatus.BOUNDED_VERIFIED for r in all_any_rep)
+
+
+def test_enumerate_and_nested_helper_function():
+    enum_rep = verify_source(
+        '''
+from typing import List
+
+# @ensures result >= 0
+def indexed_sum(xs: List[int]) -> int:
+    total = 0
+    for i, x in enumerate(xs):
+        total = total + i
+    return total
+'''
+    )[0]
+    assert enum_rep.status == VerificationStatus.BOUNDED_VERIFIED
+
+    nested_ok = verify_source(
+        '''
+# @requires x >= 0
+# @ensures result >= 0
+def outer_double(x: int) -> int:
+    def helper(v: int) -> int:
+        return v * 2
+    return helper(x)
+'''
+    )[0]
+    assert nested_ok.status == VerificationStatus.VERIFIED
+
+    closure_unsupported = verify_source(
+        '''
+# @requires x >= 0
+# @ensures result >= 0
+def outer_closure(x: int) -> int:
+    offset = 1
+    def helper(v: int) -> int:
+        return v + offset
+    return helper(x)
+'''
+    )[0]
+    assert closure_unsupported.status == VerificationStatus.UNSUPPORTED
+
+
+def test_dict_literal_ops_and_keyerror_detection():
+    ok_rep = verify_source(
+        '''
+# @ensures result >= 0
+def note_beats(note: str) -> int:
+    table = {'o': 4, 'o|': 2, '.|': 1}
+    if note in table:
+        return table[note]
+    return table.get(note, 0)
+'''
+    )[0]
+    assert ok_rep.status == VerificationStatus.VERIFIED
+
+    bug_rep = verify_source(
+        '''
+# @ensures result >= 0
+def note_beats_unchecked(note: str) -> int:
+    table = {'o': 4, 'o|': 2, '.|': 1}
+    return table[note]
+'''
+    )[0]
+    assert bug_rep.status == VerificationStatus.DISPROVEN
+    assert "KeyError" in (bug_rep.counterexamples[0].violated_contract or "")
+
+    mutate_rep = verify_source(
+        '''
+# @ensures result == 2
+def build_dict() -> int:
+    d = {}
+    d[1] = 10
+    d[2] = 20
+    return len(d)
+'''
+    )[0]
+    assert mutate_rep.status == VerificationStatus.VERIFIED
+
+
 def test_examples_all_match_expected_outcomes():
     expected = {
         "double": VerificationStatus.VERIFIED,

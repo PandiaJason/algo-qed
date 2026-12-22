@@ -89,10 +89,13 @@ class Verifier:
         known_functions: dict[str, FunctionIR] | None = None,
     ) -> VerificationReport:
         start = time.perf_counter()
+        merged_known = dict(known_functions) if known_functions else {}
+        for nf in func.nested_functions:
+            merged_known[nf.name] = nf
         vcg = VerificationConditionGenerator(
             solver=self.solver,
             limits=self.limits,
-            known_functions=known_functions,
+            known_functions=merged_known,
             export_smtlib=self.export_smtlib,
         )
 

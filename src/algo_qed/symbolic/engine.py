@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 import z3
@@ -140,6 +141,21 @@ def _collect_assigned_targets(stmts: tuple[IRStmt, ...]) -> set[str]:
                 targets.add(stmt.target)
             targets |= _collect_assigned_targets(stmt.body)
     return targets
+
+
+@dataclass
+class _SymDict:
+    """Symbolic Python dictionary backed by Z3 value/presence arrays and exact size."""
+
+    vals: Any  # z3.ArrayRef (K -> V)
+    present: Any  # z3.ArrayRef (K -> Bool)
+    size: Any  # z3.ArithRef (Int)
+    key_sort: z3.SortRef
+    val_sort: z3.SortRef
+    is_empty_untyped: bool = False
+
+    def sort(self) -> Any:
+        return self.vals.sort()
 
 
 class SymbolicEngine:
@@ -751,6 +767,11 @@ class SymbolicEngine:
                         cur = right
                         cur_ir = comp_expr
                         continue
+                if op in ("<", "<=", ">", ">=", "==", "!=") and (isinstance(cur, _SymDict) or isinstance(right, _SymDict)):
+                    raise UnsupportedSyntaxError(
+                        f"Comparison '{op}' is not yet supported on dictionaries",
+                        expr.location,
+                    )
                 if op in ("<", "<=", ">", ">=") and cur.sort() != right.sort():
                     if {cur.sort(), right.sort()} == {z3.IntSort(), z3.RealSort()}:
                         cur = z3.ToReal(cur) if z3.is_int(cur) else cur
@@ -792,7 +813,14 @@ class SymbolicEngine:
                 elif op == ">=":
                     clauses.append(cur >= right)
                 elif op == "in":
-                    if z3.is_string(right) and z3.is_string(cur):
+                    if isinstance(right, _SymDict):
+                        if right.is_empty_untyped:
+                            clauses.append(z3.BoolVal(False))
+                        elif right.key_sort == cur.sort():
+                            clauses.append(z3.Select(right.present, cur))
+                        else:
+                            clauses.append(z3.BoolVal(False))
+                    elif z3.is_string(right) and z3.is_string(cur):
                         clauses.append(z3.Contains(right, cur))
                     elif z3.is_seq(right) and right.sort().basis() == cur.sort():
                         clauses.append(z3.Contains(right, z3.Unit(cur)))
@@ -803,7 +831,14 @@ class SymbolicEngine:
                             f"'in' operator unsupported for {cur.sort()} in {right.sort()}", expr.location
                         )
                 elif op == "not in":
-                    if z3.is_string(right) and z3.is_string(cur):
+                    if isinstance(right, _SymDict):
+                        if right.is_empty_untyped:
+                            clauses.append(z3.BoolVal(True))
+                        elif right.key_sort == cur.sort():
+                            clauses.append(z3.Not(z3.Select(right.present, cur)))
+                        else:
+                            clauses.append(z3.BoolVal(True))
+                    elif z3.is_string(right) and z3.is_string(cur):
                         clauses.append(z3.Not(z3.Contains(right, cur)))
                     elif z3.is_seq(right) and right.sort().basis() == cur.sort():
                         clauses.append(z3.Not(z3.Contains(right, z3.Unit(cur))))
@@ -872,6 +907,33 @@ class SymbolicEngine:
         if isinstance(expr, Index):
             target = self._eval_expr(expr.target, state, emit_safety, in_old)
             idx = self._eval_expr(expr.index, state, emit_safety, in_old)
+            if isinstance(target, _SymDict):
+                if target.is_empty_untyped:
+                    if emit_safety:
+                        self._check_implication(
+                            state,
+                            z3.BoolVal(False),
+                            PropertyType.RUNTIME_SAFETY,
+                            f"Dictionary key present: {expr.pretty()}",
+                            expr.location,
+                            f"KeyError on {expr.pretty()}",
+                        )
+                    return z3.IntVal(0)
+                if target.key_sort != idx.sort():
+                    raise UnsupportedSyntaxError(
+                        f"Dictionary key sort mismatch: expected {target.key_sort}, got {idx.sort()}",
+                        expr.location,
+                    )
+                if emit_safety:
+                    self._check_implication(
+                        state,
+                        z3.Select(target.present, idx),
+                        PropertyType.RUNTIME_SAFETY,
+                        f"Dictionary key present: {expr.pretty()}",
+                        expr.location,
+                        f"KeyError on {expr.pretty()}",
+                    )
+                return z3.Select(target.vals, idx)
             if z3.is_seq(target) or z3.is_string(target):
                 length = z3.Length(target)
                 if emit_safety:
@@ -917,6 +979,27 @@ class SymbolicEngine:
 
         if isinstance(expr, MethodCall):
             target = self._eval_expr(expr.target, state, emit_safety, in_old)
+            if isinstance(target, _SymDict) and expr.method_name == "get" and 1 <= len(expr.args) <= 2:
+                key = self._eval_expr(expr.args[0], state, emit_safety, in_old)
+                default_val = (
+                    self._eval_expr(expr.args[1], state, emit_safety, in_old)
+                    if len(expr.args) == 2
+                    else z3.IntVal(0)
+                )
+                if target.is_empty_untyped or target.key_sort != key.sort():
+                    return default_val
+                if default_val.sort() != target.val_sort:
+                    if {default_val.sort(), target.val_sort} == {z3.IntSort(), z3.RealSort()}:
+                        default_val = z3.ToReal(default_val) if z3.is_int(default_val) else default_val
+                        vals_arr = target.vals
+                    else:
+                        raise UnsupportedSyntaxError(
+                            f"Incompatible default sort {default_val.sort()} for dict.get() value sort {target.val_sort}",
+                            expr.location,
+                        )
+                else:
+                    vals_arr = target.vals
+                return z3.If(z3.Select(target.present, key), z3.Select(vals_arr, key), default_val)
             if expr.method_name == "startswith" and len(expr.args) == 1 and z3.is_string(target):
                 prefix = self._eval_expr(expr.args[0], state, emit_safety, in_old)
                 return z3.PrefixOf(prefix, target)
@@ -947,7 +1030,55 @@ class SymbolicEngine:
         if isinstance(expr, Call):
             return self._eval_call(expr, state, emit_safety, in_old)
 
-        if isinstance(expr, (DictLit, SetLit)):
+        if isinstance(expr, DictLit):
+            if not expr.keys:
+                k_sort = z3.IntSort()
+                v_sort = z3.IntSort()
+                return _SymDict(
+                    vals=z3.K(k_sort, z3.IntVal(0)),
+                    present=z3.K(k_sort, z3.BoolVal(False)),
+                    size=z3.IntVal(0),
+                    key_sort=k_sort,
+                    val_sort=v_sort,
+                    is_empty_untyped=True,
+                )
+            k_vals = [self._eval_expr(k, state, emit_safety, in_old) for k in expr.keys]
+            v_vals = [self._eval_expr(v, state, emit_safety, in_old) for v in expr.values]
+            k_sorts = {k.sort() for k in k_vals}
+            v_sorts = {v.sort() for v in v_vals}
+            if len(k_sorts) != 1:
+                raise UnsupportedSyntaxError(
+                    f"Heterogeneous dict key sorts are not yet supported: {[str(s) for s in k_sorts]}",
+                    expr.location,
+                )
+            if len(v_sorts) > 1:
+                if v_sorts == {z3.IntSort(), z3.RealSort()}:
+                    v_vals = [z3.ToReal(v) if z3.is_int(v) else v for v in v_vals]
+                    v_sorts = {z3.RealSort()}
+                else:
+                    raise UnsupportedSyntaxError(
+                        f"Heterogeneous dict value sorts are not yet supported: {[str(s) for s in v_sorts]}",
+                        expr.location,
+                    )
+            k_sort = next(iter(k_sorts))
+            v_sort = next(iter(v_sorts))
+            vals_arr = z3.Const(self._fresh("dict_vals"), z3.ArraySort(k_sort, v_sort))
+            present_arr = z3.K(k_sort, z3.BoolVal(False))
+            size_expr: Any = z3.IntVal(0)
+            for kv, vv in zip(k_vals, v_vals):
+                vals_arr = z3.Store(vals_arr, kv, vv)
+                size_expr = z3.If(z3.Select(present_arr, kv), size_expr, size_expr + 1)
+                present_arr = z3.Store(present_arr, kv, z3.BoolVal(True))
+            return _SymDict(
+                vals=vals_arr,
+                present=present_arr,
+                size=size_expr,
+                key_sort=k_sort,
+                val_sort=v_sort,
+                is_empty_untyped=False,
+            )
+
+        if isinstance(expr, SetLit):
             raise UnsupportedSyntaxError(
                 f"Literal '{type(expr).__name__}' is not yet fully supported in symbolic engine",
                 expr.location,
@@ -976,6 +1107,8 @@ class SymbolicEngine:
             return py_max(vals)
         if name == "len" and len(expr.args) == 1:
             arg = self._eval_expr(expr.args[0], state, emit_safety, in_old)
+            if isinstance(arg, _SymDict):
+                return arg.size
             if z3.is_seq(arg) or z3.is_string(arg):
                 return z3.Length(arg)
             raise UnsupportedSyntaxError(
@@ -1209,8 +1342,60 @@ class SymbolicEngine:
             return [state]
 
         if isinstance(stmt, IndexAssignStmt):
+            target_val = state.env.get(stmt.target_name)
+            if isinstance(target_val, _SymDict):
+                try:
+                    idx = self._eval_expr(stmt.index, state, emit_safety=True)
+                    val = self._eval_expr(stmt.value, state, emit_safety=True)
+                except UnsupportedSyntaxError as exc:
+                    self.has_unsupported = True
+                    self._record_obligation(
+                        prop_type=PropertyType.POSTCONDITION,
+                        description=f"Unsupported dict assignment on '{stmt.target_name}'",
+                        location=exc.location or stmt.location,
+                        status=ObligationStatus.UNSUPPORTED,
+                        reason=exc.message,
+                    )
+                    state.raised = "__UNSUPPORTED__"
+                    state.terminated = True
+                    return [state]
+                if target_val.is_empty_untyped:
+                    k_sort, v_sort = idx.sort(), val.sort()
+                    vals_arr = z3.Store(z3.Const(self._fresh("dict_vals"), z3.ArraySort(k_sort, v_sort)), idx, val)
+                    present_arr = z3.Store(z3.K(k_sort, z3.BoolVal(False)), idx, z3.BoolVal(True))
+                    state.env[stmt.target_name] = _SymDict(
+                        vals=vals_arr,
+                        present=present_arr,
+                        size=z3.IntVal(1),
+                        key_sort=k_sort,
+                        val_sort=v_sort,
+                        is_empty_untyped=False,
+                    )
+                    return [state]
+                if target_val.key_sort != idx.sort() or target_val.val_sort != val.sort():
+                    self.has_unsupported = True
+                    self._record_obligation(
+                        prop_type=PropertyType.POSTCONDITION,
+                        description=f"Incompatible dict assignment on '{stmt.target_name}'",
+                        location=stmt.location,
+                        status=ObligationStatus.UNSUPPORTED,
+                        reason=f"Cannot assign ({idx.sort()} -> {val.sort()}) into dict ({target_val.key_sort} -> {target_val.val_sort})",
+                    )
+                    state.raised = "__UNSUPPORTED__"
+                    state.terminated = True
+                    return [state]
+                new_size = z3.If(z3.Select(target_val.present, idx), target_val.size, target_val.size + 1)
+                state.env[stmt.target_name] = _SymDict(
+                    vals=z3.Store(target_val.vals, idx, val),
+                    present=z3.Store(target_val.present, idx, z3.BoolVal(True)),
+                    size=new_size,
+                    key_sort=target_val.key_sort,
+                    val_sort=target_val.val_sort,
+                    is_empty_untyped=False,
+                )
+                return [state]
             # Model list/sequence element update via Z3 Concat/Extract
-            seq = state.env.get(stmt.target_name)
+            seq = target_val
             if seq is None or not z3.is_seq(seq):
                 self.has_unsupported = True
                 self._record_obligation(

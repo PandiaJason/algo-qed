@@ -113,7 +113,7 @@ def _extract_comment_contracts(
 
     spec = ContractSpec()
     lines = source.splitlines()
-    idx = fn_line - 2  # 0-based line immediately above `def`
+    idx = min(fn_line - 2, len(lines) - 1)  # 0-based line immediately above `def`
     collected: list[tuple[int, str]] = []
     while idx >= 0:
         stripped = lines[idx].strip()
@@ -219,6 +219,7 @@ class PythonFrontend(LanguageFrontend):
             node.name for node in tree.body if isinstance(node, ast.FunctionDef)
         }
         self._module_consts = _extract_module_constants(tree.body)
+        self._source = source
 
         functions: list[FunctionIR] = []
         classes: list[ClassIR] = []
@@ -366,13 +367,23 @@ class PythonFrontend(LanguageFrontend):
                 if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store):
                     local_names.add(sub.id)
         prev_locals = getattr(self, "_fn_locals", set())
+        prev_nested = getattr(self, "_nested_funcs", [])
+        prev_pending = getattr(self, "_pending_stmts", [])
+        prev_hoist = getattr(self, "_allow_hoist", False)
         self._fn_locals = local_names
+        self._nested_funcs = []
+        self._pending_stmts = []
+        self._allow_hoist = True
         self._iter_seq = 0
         body_stmts: list[IRStmt] = list(unsupported_params)
         try:
             body_stmts.extend(self._translate_stmt_list(body_nodes, file_path, parser))
+            nested_funcs = tuple(self._nested_funcs)
         finally:
             self._fn_locals = prev_locals
+            self._nested_funcs = prev_nested
+            self._pending_stmts = prev_pending
+            self._allow_hoist = prev_hoist
 
         is_recursive = self._detect_recursion(node.name, node.body)
         func_source = ast.get_source_segment(source, node) or ""
@@ -401,6 +412,7 @@ class PythonFrontend(LanguageFrontend):
             class_name=class_name,
             is_method=class_name is not None,
             is_recursive=is_recursive,
+            nested_functions=nested_funcs,
         )
 
     def _detect_recursion(self, func_name: str, body: list[ast.stmt]) -> bool:
@@ -451,57 +463,70 @@ class PythonFrontend(LanguageFrontend):
 
         return tuple(invariants), tuple(decreases), remaining
 
+    def _next_tmp(self, prefix: str = "tmp") -> str:
+        self._iter_seq = getattr(self, "_iter_seq", 0) + 1
+        return f"__qed_{prefix}_{self._iter_seq}"
+
     def _translate_stmt_list(
         self,
         nodes: list[ast.stmt],
         file_path: str,
         parser: SafeContractParser,
     ) -> list[IRStmt]:
-        """Translate a statement block, expanding tuple unpacking assignments."""
+        """Translate a statement block, expanding tuple unpacking and hoisted comprehensions."""
         out: list[IRStmt] = []
         for node in nodes:
-            if (
-                isinstance(node, ast.Assign)
-                and len(node.targets) == 1
-                and isinstance(node.targets[0], ast.Tuple)
-                and isinstance(node.value, (ast.Tuple, ast.List))
-                and len(node.targets[0].elts) == len(node.value.elts)
-                and all(isinstance(t, ast.Name) for t in node.targets[0].elts)
-            ):
-                loc = self._loc(node, file_path)
-                try:
-                    tmp_names: list[str] = []
-                    for val_node in node.value.elts:
-                        self._iter_seq = getattr(self, "_iter_seq", 0) + 1
-                        tmp = f"__qed_unpack_{self._iter_seq}"
-                        tmp_names.append(tmp)
+            saved_pending = self._pending_stmts
+            self._pending_stmts = []
+            try:
+                if (
+                    isinstance(node, ast.Assign)
+                    and len(node.targets) == 1
+                    and isinstance(node.targets[0], ast.Tuple)
+                    and isinstance(node.value, (ast.Tuple, ast.List))
+                    and len(node.targets[0].elts) == len(node.value.elts)
+                    and all(isinstance(t, ast.Name) for t in node.targets[0].elts)
+                ):
+                    loc = self._loc(node, file_path)
+                    try:
+                        tmp_names: list[str] = []
+                        stmts_here: list[IRStmt] = []
+                        for val_node in node.value.elts:
+                            tmp = self._next_tmp("unpack")
+                            tmp_names.append(tmp)
+                            stmts_here.append(
+                                AssignStmt(
+                                    target=tmp,
+                                    value=self._translate_expr(val_node, file_path),
+                                    location=loc,
+                                )
+                            )
+                        for tgt_node, tmp in zip(node.targets[0].elts, tmp_names):
+                            assert isinstance(tgt_node, ast.Name)
+                            stmts_here.append(
+                                AssignStmt(
+                                    target=tgt_node.id,
+                                    value=Var(name=tmp, location=loc),
+                                    location=loc,
+                                )
+                            )
+                        out.extend(self._pending_stmts)
+                        out.extend(stmts_here)
+                        continue
+                    except UnsupportedSyntaxError as exc:
                         out.append(
-                            AssignStmt(
-                                target=tmp,
-                                value=self._translate_expr(val_node, file_path),
-                                location=loc,
+                            UnsupportedStmt(
+                                construct="tuple_unpack",
+                                reason=exc.message,
+                                location=exc.location or loc,
                             )
                         )
-                    for tgt_node, tmp in zip(node.targets[0].elts, tmp_names):
-                        assert isinstance(tgt_node, ast.Name)
-                        out.append(
-                            AssignStmt(
-                                target=tgt_node.id,
-                                value=Var(name=tmp, location=loc),
-                                location=loc,
-                            )
-                        )
-                    continue
-                except UnsupportedSyntaxError as exc:
-                    out.append(
-                        UnsupportedStmt(
-                            construct="tuple_unpack",
-                            reason=exc.message,
-                            location=exc.location or loc,
-                        )
-                    )
-                    continue
-            out.append(self._translate_stmt(node, file_path, parser))
+                        continue
+                translated = self._translate_stmt(node, file_path, parser)
+                out.extend(self._pending_stmts)
+                out.append(translated)
+            finally:
+                self._pending_stmts = saved_pending
         return out
 
     def _translate_stmt(
@@ -612,8 +637,49 @@ class PythonFrontend(LanguageFrontend):
                 else_b = tuple(self._translate_stmt_list(node.orelse, file_path, parser))
                 return IfStmt(condition=cond, then_body=then_b, else_body=else_b, location=loc)
 
+            if isinstance(node, ast.FunctionDef):
+                # Support pure nested helper functions (no decorators, no captured enclosing locals).
+                if node.decorator_list:
+                    return UnsupportedStmt(
+                        construct="FunctionDef",
+                        reason="Decorated nested functions are not yet supported",
+                        location=loc,
+                    )
+                inner_bound = {a.arg for a in (list(node.args.posonlyargs) + list(node.args.args))}
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store):
+                        inner_bound.add(sub.id)
+                enclosing_locals = getattr(self, "_fn_locals", set())
+                captured = {
+                    sub.id
+                    for sub in ast.walk(node)
+                    if isinstance(sub, ast.Name)
+                    and isinstance(sub.ctx, ast.Load)
+                    and sub.id in enclosing_locals
+                    and sub.id not in inner_bound
+                }
+                if captured:
+                    return UnsupportedStmt(
+                        construct="FunctionDef",
+                        reason=f"Nested closure capturing enclosing variable(s) {sorted(captured)} is not yet supported",
+                        location=loc,
+                    )
+                nested_ir = self._translate_function(
+                    node,
+                    source=getattr(self, "_source", ""),
+                    file_path=file_path,
+                    allowed_funcs=set(),
+                )
+                self._nested_funcs.append(nested_ir)
+                return PassStmt(location=loc)
+
             if isinstance(node, ast.While):
-                cond = self._translate_expr(node.test, file_path)
+                prev_hoist = self._allow_hoist
+                self._allow_hoist = False
+                try:
+                    cond = self._translate_expr(node.test, file_path)
+                finally:
+                    self._allow_hoist = prev_hoist
                 invs, decs, remaining = self._extract_loop_annotations(node.body, file_path, parser)
                 body_stmts = tuple(self._translate_stmt_list(remaining, file_path, parser))
                 else_b = tuple(self._translate_stmt_list(node.orelse, file_path, parser))
@@ -660,10 +726,51 @@ class PythonFrontend(LanguageFrontend):
                         decreases=decs,
                         location=loc,
                     )
+                if (
+                    isinstance(node.target, ast.Tuple)
+                    and len(node.target.elts) == 2
+                    and all(isinstance(e, ast.Name) for e in node.target.elts)
+                    and isinstance(node.iter, ast.Call)
+                    and isinstance(node.iter.func, ast.Name)
+                    and node.iter.func.id == "enumerate"
+                    and 1 <= len(node.iter.args) <= 2
+                    and not node.iter.keywords
+                    and not node.orelse
+                ):
+                    seq_expr = self._translate_expr(node.iter.args[0], file_path)
+                    start_expr: IRExpr = (
+                        self._translate_expr(node.iter.args[1], file_path)
+                        if len(node.iter.args) == 2
+                        else Const(value=0, ir_type=INT_TYPE, location=loc)
+                    )
+                    idx_name = self._next_tmp("enum")
+                    i_tgt, x_tgt = node.target.elts
+                    assert isinstance(i_tgt, ast.Name) and isinstance(x_tgt, ast.Name)
+                    invs, decs, remaining = self._extract_loop_annotations(node.body, file_path, parser)
+                    inner_stmts = tuple(self._translate_stmt_list(remaining, file_path, parser))
+                    bind_i = AssignStmt(
+                        target=i_tgt.id,
+                        value=BinOp(op="+", left=Var(name=idx_name, location=loc), right=start_expr, location=loc),
+                        location=loc,
+                    )
+                    bind_x = AssignStmt(
+                        target=x_tgt.id,
+                        value=Index(target=seq_expr, index=Var(name=idx_name, location=loc), location=loc),
+                        location=loc,
+                    )
+                    return ForRangeStmt(
+                        target=idx_name,
+                        start=Const(value=0, ir_type=INT_TYPE, location=loc),
+                        stop=Call(func_name="len", args=(seq_expr,), location=loc),
+                        step=Const(value=1, ir_type=INT_TYPE, location=loc),
+                        body=(bind_i, bind_x, *inner_stmts),
+                        invariants=invs,
+                        decreases=decs,
+                        location=loc,
+                    )
                 if isinstance(node.target, ast.Name) and not node.orelse:
                     seq_expr = self._translate_expr(node.iter, file_path)
-                    self._iter_seq = getattr(self, "_iter_seq", 0) + 1
-                    idx_name = f"__qed_iter_{self._iter_seq}"
+                    idx_name = self._next_tmp("iter")
                     invs, decs, remaining = self._extract_loop_annotations(node.body, file_path, parser)
                     inner_stmts = tuple(self._translate_stmt_list(remaining, file_path, parser))
                     bind_stmt = AssignStmt(
@@ -806,11 +913,14 @@ class PythonFrontend(LanguageFrontend):
 
         if isinstance(node, ast.BoolOp):
             op = "and" if isinstance(node.op, ast.And) else "or"
-            return BoolOp(
-                op=op,
-                values=tuple(self._translate_expr(v, file_path) for v in node.values),
-                location=loc,
-            )
+            vals: list[IRExpr] = []
+            prev_hoist = getattr(self, "_allow_hoist", False)
+            for idx, v in enumerate(node.values):
+                if idx > 0:
+                    self._allow_hoist = False
+                vals.append(self._translate_expr(v, file_path))
+            self._allow_hoist = prev_hoist
+            return BoolOp(op=op, values=tuple(vals), location=loc)
 
         if isinstance(node, ast.Compare):
             ops = []
@@ -830,10 +940,18 @@ class PythonFrontend(LanguageFrontend):
             )
 
         if isinstance(node, ast.IfExp):
+            cond_ir = self._translate_expr(node.test, file_path)
+            prev_hoist = getattr(self, "_allow_hoist", False)
+            self._allow_hoist = False
+            try:
+                then_ir = self._translate_expr(node.body, file_path)
+                else_ir = self._translate_expr(node.orelse, file_path)
+            finally:
+                self._allow_hoist = prev_hoist
             return IfExpr(
-                condition=self._translate_expr(node.test, file_path),
-                then_expr=self._translate_expr(node.body, file_path),
-                else_expr=self._translate_expr(node.orelse, file_path),
+                condition=cond_ir,
+                then_expr=then_ir,
+                else_expr=else_ir,
                 location=loc,
             )
 
@@ -885,7 +1003,60 @@ class PythonFrontend(LanguageFrontend):
                 vals.append(self._translate_expr(v, file_path))
             return DictLit(keys=tuple(keys), values=tuple(vals), location=loc)
 
+        if isinstance(node, ast.ListComp):
+            if not getattr(self, "_allow_hoist", False):
+                raise UnsupportedSyntaxError(
+                    "List comprehension inside conditional/loop-header context is not yet supported", loc
+                )
+            if len(node.generators) != 1 or node.generators[0].is_async:
+                raise UnsupportedSyntaxError(
+                    "Only single synchronous generator list comprehensions are supported", loc
+                )
+            gen = node.generators[0]
+            if not isinstance(gen.target, ast.Name):
+                raise UnsupportedSyntaxError(
+                    "List comprehension target must be a simple variable name", loc
+                )
+            tmp = self._next_tmp("comp")
+            self._pending_stmts.append(
+                AssignStmt(target=tmp, value=ListLit(elements=(), location=loc), location=loc)
+            )
+            prev_locals = getattr(self, "_fn_locals", set())
+            self._fn_locals = set(prev_locals) | {gen.target.id}
+            try:
+                elt_expr = self._translate_expr(node.elt, file_path)
+                inner: list[IRStmt] = [
+                    ExprStmt(
+                        expr=MethodCall(
+                            target=Var(name=tmp, location=loc),
+                            method_name="append",
+                            args=(elt_expr,),
+                            location=loc,
+                        ),
+                        location=loc,
+                    )
+                ]
+                for cond_node in reversed(gen.ifs):
+                    cond_ir = self._translate_expr(cond_node, file_path)
+                    inner = [IfStmt(condition=cond_ir, then_body=tuple(inner), else_body=(), location=loc)]
+            finally:
+                self._fn_locals = prev_locals
+            loop_stmt = self._build_comp_loop(gen, tuple(inner), file_path, loc)
+            self._pending_stmts.append(loop_stmt)
+            return Var(name=tmp, location=loc)
+
         if isinstance(node, ast.Call):
+            if (
+                isinstance(node.func, ast.Name)
+                and node.func.id in ("sum", "all", "any")
+                and getattr(self, "_allow_hoist", False)
+                and not node.keywords
+                and len(node.args) in (1, 2)
+                and (node.func.id == "sum" or len(node.args) == 1)
+            ):
+                lowered = self._lower_reduction_call(node, file_path, loc)
+                if lowered is not None:
+                    return lowered
             if isinstance(node.func, ast.Name):
                 args = tuple(self._translate_expr(a, file_path) for a in node.args)
                 kwargs = tuple(
@@ -907,3 +1078,197 @@ class PythonFrontend(LanguageFrontend):
         raise UnsupportedSyntaxError(
             f"Unsupported Python expression '{type(node).__name__}'", loc
         )
+
+    def _build_comp_loop(
+        self,
+        gen: ast.comprehension,
+        body: tuple[IRStmt, ...],
+        file_path: str,
+        loc: SourceLocation,
+    ) -> ForRangeStmt:
+        assert isinstance(gen.target, ast.Name)
+        if (
+            isinstance(gen.iter, ast.Call)
+            and isinstance(gen.iter.func, ast.Name)
+            and gen.iter.func.id == "range"
+            and 1 <= len(gen.iter.args) <= 3
+            and not gen.iter.keywords
+        ):
+            r_args = gen.iter.args
+            if len(r_args) == 1:
+                start_e: IRExpr = Const(value=0, ir_type=INT_TYPE, location=loc)
+                stop_e = self._translate_expr(r_args[0], file_path)
+                step_e: IRExpr = Const(value=1, ir_type=INT_TYPE, location=loc)
+            elif len(r_args) == 2:
+                start_e = self._translate_expr(r_args[0], file_path)
+                stop_e = self._translate_expr(r_args[1], file_path)
+                step_e = Const(value=1, ir_type=INT_TYPE, location=loc)
+            else:
+                start_e = self._translate_expr(r_args[0], file_path)
+                stop_e = self._translate_expr(r_args[1], file_path)
+                step_e = self._translate_expr(r_args[2], file_path)
+            return ForRangeStmt(
+                target=gen.target.id,
+                start=start_e,
+                stop=stop_e,
+                step=step_e,
+                body=body,
+                location=loc,
+            )
+
+        seq_expr = self._translate_expr(gen.iter, file_path)
+        idx_name = self._next_tmp("citer")
+        bind_stmt = AssignStmt(
+            target=gen.target.id,
+            value=Index(target=seq_expr, index=Var(name=idx_name, location=loc), location=loc),
+            location=loc,
+        )
+        return ForRangeStmt(
+            target=idx_name,
+            start=Const(value=0, ir_type=INT_TYPE, location=loc),
+            stop=Call(func_name="len", args=(seq_expr,), location=loc),
+            step=Const(value=1, ir_type=INT_TYPE, location=loc),
+            body=(bind_stmt, *body),
+            location=loc,
+        )
+
+    def _lower_reduction_call(
+        self,
+        node: ast.Call,
+        file_path: str,
+        loc: SourceLocation,
+    ) -> IRExpr | None:
+        assert isinstance(node.func, ast.Name)
+        fn = node.func.id
+        arg0 = node.args[0]
+
+        if fn == "sum":
+            init_expr: IRExpr = (
+                self._translate_expr(node.args[1], file_path)
+                if len(node.args) == 2
+                else Const(value=0, ir_type=INT_TYPE, location=loc)
+            )
+            acc = self._next_tmp("sum")
+            self._pending_stmts.append(AssignStmt(target=acc, value=init_expr, location=loc))
+            if isinstance(arg0, (ast.GeneratorExp, ast.ListComp)):
+                if len(arg0.generators) != 1 or arg0.generators[0].is_async or not isinstance(arg0.generators[0].target, ast.Name):
+                    return None
+                gen = arg0.generators[0]
+                prev_locals = getattr(self, "_fn_locals", set())
+                self._fn_locals = set(prev_locals) | {gen.target.id}
+                try:
+                    elt_expr = self._translate_expr(arg0.elt, file_path)
+                    inner: list[IRStmt] = [
+                        AugAssignStmt(target=acc, op="+", value=elt_expr, location=loc)
+                    ]
+                    for cond_node in reversed(gen.ifs):
+                        cond_ir = self._translate_expr(cond_node, file_path)
+                        inner = [IfStmt(condition=cond_ir, then_body=tuple(inner), else_body=(), location=loc)]
+                finally:
+                    self._fn_locals = prev_locals
+                self._pending_stmts.append(self._build_comp_loop(gen, tuple(inner), file_path, loc))
+                return Var(name=acc, location=loc)
+            # sum(range(...)) or sum(seq)
+            if (
+                isinstance(arg0, ast.Call)
+                and isinstance(arg0.func, ast.Name)
+                and arg0.func.id == "range"
+                and 1 <= len(arg0.args) <= 3
+                and not arg0.keywords
+            ):
+                r_args = arg0.args
+                start_e = Const(value=0, ir_type=INT_TYPE, location=loc) if len(r_args) == 1 else self._translate_expr(r_args[0], file_path)
+                stop_e = self._translate_expr(r_args[0], file_path) if len(r_args) == 1 else self._translate_expr(r_args[1], file_path)
+                step_e = self._translate_expr(r_args[2], file_path) if len(r_args) == 3 else Const(value=1, ir_type=INT_TYPE, location=loc)
+                idx_name = self._next_tmp("siter")
+                self._pending_stmts.append(
+                    ForRangeStmt(
+                        target=idx_name,
+                        start=start_e,
+                        stop=stop_e,
+                        step=step_e,
+                        body=(AugAssignStmt(target=acc, op="+", value=Var(name=idx_name, location=loc), location=loc),),
+                        location=loc,
+                    )
+                )
+                return Var(name=acc, location=loc)
+            seq_expr = self._translate_expr(arg0, file_path)
+            idx_name = self._next_tmp("siter")
+            self._pending_stmts.append(
+                ForRangeStmt(
+                    target=idx_name,
+                    start=Const(value=0, ir_type=INT_TYPE, location=loc),
+                    stop=Call(func_name="len", args=(seq_expr,), location=loc),
+                    step=Const(value=1, ir_type=INT_TYPE, location=loc),
+                    body=(
+                        AugAssignStmt(
+                            target=acc,
+                            op="+",
+                            value=Index(target=seq_expr, index=Var(name=idx_name, location=loc), location=loc),
+                            location=loc,
+                        ),
+                    ),
+                    location=loc,
+                )
+            )
+            return Var(name=acc, location=loc)
+
+        # all(...) / any(...)
+        init_bool = fn == "all"
+        acc = self._next_tmp(fn)
+        self._pending_stmts.append(
+            AssignStmt(target=acc, value=Const(value=init_bool, ir_type=BOOL_TYPE, location=loc), location=loc)
+        )
+        if isinstance(arg0, (ast.GeneratorExp, ast.ListComp)):
+            if len(arg0.generators) != 1 or arg0.generators[0].is_async or not isinstance(arg0.generators[0].target, ast.Name):
+                return None
+            gen = arg0.generators[0]
+            prev_locals = getattr(self, "_fn_locals", set())
+            self._fn_locals = set(prev_locals) | {gen.target.id}
+            try:
+                elt_expr = self._translate_expr(arg0.elt, file_path)
+                test_expr: IRExpr = UnaryOp(op="not", operand=elt_expr, location=loc) if init_bool else elt_expr
+                inner = [
+                    IfStmt(
+                        condition=test_expr,
+                        then_body=(
+                            AssignStmt(target=acc, value=Const(value=not init_bool, ir_type=BOOL_TYPE, location=loc), location=loc),
+                            BreakStmt(location=loc),
+                        ),
+                        else_body=(),
+                        location=loc,
+                    )
+                ]
+                for cond_node in reversed(gen.ifs):
+                    cond_ir = self._translate_expr(cond_node, file_path)
+                    inner = [IfStmt(condition=cond_ir, then_body=tuple(inner), else_body=(), location=loc)]
+            finally:
+                self._fn_locals = prev_locals
+            self._pending_stmts.append(self._build_comp_loop(gen, tuple(inner), file_path, loc))
+            return Var(name=acc, location=loc)
+
+        seq_expr = self._translate_expr(arg0, file_path)
+        idx_name = self._next_tmp("aiter")
+        elem = Index(target=seq_expr, index=Var(name=idx_name, location=loc), location=loc)
+        test_expr = UnaryOp(op="not", operand=elem, location=loc) if init_bool else elem
+        self._pending_stmts.append(
+            ForRangeStmt(
+                target=idx_name,
+                start=Const(value=0, ir_type=INT_TYPE, location=loc),
+                stop=Call(func_name="len", args=(seq_expr,), location=loc),
+                step=Const(value=1, ir_type=INT_TYPE, location=loc),
+                body=(
+                    IfStmt(
+                        condition=test_expr,
+                        then_body=(
+                            AssignStmt(target=acc, value=Const(value=not init_bool, ir_type=BOOL_TYPE, location=loc), location=loc),
+                            BreakStmt(location=loc),
+                        ),
+                        else_body=(),
+                        location=loc,
+                    ),
+                ),
+                location=loc,
+            )
+        )
+        return Var(name=acc, location=loc)

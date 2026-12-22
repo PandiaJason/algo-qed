@@ -159,6 +159,7 @@ class FunctionIR:
     class_name: str | None = None
     is_method: bool = False
     is_recursive: bool = False
+    nested_functions: tuple[FunctionIR, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -16,12 +16,15 @@
 | Quantifiers (`forall`, `exists`, `implies`) | **IMPLEMENTED** | Translated to Z3 quantifiers |
 | Exception contracts (`@raises`) | **IMPLEMENTED** | Flags unexpected `raise` statements |
 | Strings & sequences (concat, `len`, index, slice, `startswith`/`endswith`) | **IMPLEMENTED** | Via Z3 `StringSort` / `SeqSort` |
+| List comprehensions, `enumerate()`, `sum`/`all`/`any` reductions | **IMPLEMENTED (subset)** | Single sync generator / simple target lowered to `ForRangeStmt`; bounded unless annotated |
+| Pure nested helper `def` (non-closing) | **IMPLEMENTED** | Closures capturing enclosing locals explicitly emit `UNSUPPORTED` |
+| Homogeneous dictionaries (`DictLit`, `d[k]`, `d[k] = v`, `get`, `in`, `len`) | **IMPLEMENTED (subset)** | Backed by Z3 value/presence arrays with real `KeyError` checks |
 | Isolated counterexample replay | **IMPLEMENTED** | `python -I -S` subprocess with limits |
 | Proof artifacts & SMT-LIB2 export | **IMPLEMENTED** | SHA-256 hashes, solver version, reproducible output |
 | CLI (`verify`, `explain`, `replay`, `validate-asm`, `mcp`, `capabilities`) | **IMPLEMENTED** | CI/CD exit codes, text & JSON output, stdio MCP server |
 | ALGO(n) `VerificationGate` | **IMPLEMENTED** | Separates tests from formal proof |
 | Floating-point IEEE 754 rounding/NaN/Inf | **IMPLEMENTED (opt-in)** | `--float-mode ieee754` uses Z3 `Float64` + `RNE` rounding |
-| Arbitrary dicts, sets, comprehensions, `try`/`except`, `async`, generators | **UNSUPPORTED** | Explicitly emits `UNSUPPORTED` |
+| Sets, multi-generator comprehensions, closures, `try`/`except`, `async`, generators | **UNSUPPORTED** | Explicitly emits `UNSUPPORTED` |
 | Complex mutable heap aliasing | **UNSUPPORTED** | Not yet modeled |
 | Go frontend | **IMPLEMENTED (subset)** | Real `go/parser` + signed/unsigned fixed-width bit-vector overflow checks |
 | C++ frontend | **IMPLEMENTED (subset)** | Real Clang JSON AST (`-Xclang -ast-dump=json`) + signed/unsigned overflow UB checks |
