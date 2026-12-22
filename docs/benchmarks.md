@@ -126,3 +126,19 @@ python benchmarks/differential_comparison.py --data /path/to/humanevalpack_pytho
    - **Speed vs Hypothesis:** **`~3×` faster median latency** (`0.64 ms` vs `1.92 ms` per function).
    - **Beat Hypothesis on 1 problem in each split** (`qed=1, fuzz=1, hyp=0`: `1` in `buggy_solution`, `1` in `canonical_solution`).
 4. **Scientific honesty:** On *uncontracted* easy-to-hit crashes (`[]`, `0`, `-1`), fuzzers already find everything ALGO(qed) finds (plus the `123` functions ALGO(qed) doesn't model yet). Z3's unique advantage is **exhaustiveness** (proving no failing input exists) and **narrow-constraint bugs** (`x == 4281739`, `INT32_MIN / -1`, functional contract violations).
+
+## Narrow-Constraint & Functional-Contract 3-Way Comparison
+
+Synthetic benchmark explicitly testing **where SMT shines vs dynamic fuzzing** (10 narrow-constraint buggy functions + 5 clean controls, identical `@requires`/`@ensures` specification for all 3 tools):
+
+```bash
+python benchmarks/contract_comparison.py
+```
+
+| Metric | `ALGO(qed)` (Z3 + replay) | Random Fuzzing (1,000 trials) | Hypothesis `6.177.1` (1,000 ex., no shrink) |
+|---|---:|---:|---:|
+| **Narrow-constraint bugs caught** | **`10 / 10`** (`10/10` replay-confirmed) | `0 / 10` (`0%`) | `2 / 10` (`20%`) |
+| **Clean controls proven** | **`5 / 5` `VERIFIED ∎`** (`0` false positives) | Cannot prove | Cannot prove |
+| **Median latency per function** | **`39.04 ms`** (incl. subprocess replay; `~12 ms` pure proof) | `0.97 ms` | `188.66 ms` (`~4.8×` slower than `ALGO(qed)`) |
+
+<sub>Note: Hypothesis caught `two_var_equality_trap` and `boundary_32bit_overflow_like` via its smart boundary/copy heuristics, and missed the other 8 (e.g., `x == 4281739`, `a * 3 - b == 1337 and a > 1000`, `key == 777777 and d == 0`, `n % 99991 == 42`).</sub>
