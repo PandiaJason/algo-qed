@@ -142,3 +142,19 @@ python benchmarks/contract_comparison.py
 | **Median latency per function** | **`39.04 ms`** (incl. subprocess replay; `~12 ms` pure proof) | `0.97 ms` | `188.66 ms` (`~4.8×` slower than `ALGO(qed)`) |
 
 <sub>Note: Hypothesis caught `two_var_equality_trap` and `boundary_32bit_overflow_like` via its smart boundary/copy heuristics, and missed the other 8 (e.g., `x == 4281739`, `a * 3 - b == 1337 and a > 1000`, `key == 777777 and d == 0`, `n % 99991 == 42`).</sub>
+
+## Before / After Bug-Fix Proof Showcase (Python, Go, C++)
+
+Zero-import comment contracts (`# @requires` / `// @requires`) proving classic real-world bug patterns fail before the fix and pass **`VERIFIED ∎`** after the fix:
+
+```bash
+python benchmarks/before_after_fixes.py
+```
+
+| Language | Bug Pattern | Before Fix | Counterexample | After Fix |
+|---|---|---|---|---|
+| **Python** | Balance withdrawal edge case | `DISPROVEN` (`46.1 ms`, replay-confirmed) | `balance=0, amount=1` | **`VERIFIED ∎`** (`12.6 ms`) |
+| **Python** | Unguarded dict lookup (`KeyError`) | `DISPROVEN` (`64.7 ms`, replay-confirmed) | `code=""` | **`VERIFIED ∎`** (`10.6 ms`) |
+| **Go** | Binary-search midpoint `int32` overflow (`strict`) | `DISPROVEN` (`390.4 ms`) | `lo=8192, hi=2147483647` | **`VERIFIED ∎`** (`326.6 ms`) |
+| **C++** | `INT32_MIN / -1` division UB | `DISPROVEN` (`213.4 ms`) | `a=-2147483648, b=-1` | **`VERIFIED ∎`** (`41.4 ms`) |
+| **C++** | `-INT32_MIN` negation UB | `DISPROVEN` (`38.5 ms`) | `x=-2147483648` | **`VERIFIED ∎`** (`44.1 ms`) |
