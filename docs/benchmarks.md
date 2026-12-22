@@ -70,15 +70,15 @@ Un-cherry-picked scan of all **164 canonical solutions** from OpenAI's public `H
 python benchmarks/humaneval_audit.py
 ```
 
-Total elapsed: **`8553.22 ms`** (**`0.06 ms`** median per problem).
+Total elapsed: **`8300.72 ms`** (**`0.06 ms`** median per problem).
 
 | Verdict | Count | Share |
 |---|---:|---:|
 | `VERIFIED` | `9` | `5.5%` |
-| `BOUNDED_VERIFIED` | `9` | `5.5%` |
+| `BOUNDED_VERIFIED` | `10` | `6.1%` |
 | `DISPROVEN` | `3` | `1.8%` |
-| `UNSUPPORTED` | `140` | `85.4%` |
-| `ERROR` | `3` | `1.8%` |
+| `UNSUPPORTED` | `142` | `86.6%` |
+| `ERROR` | `0` | `0.0%` |
 
 ### Real Counterexamples Found in Canonical Solutions (Without Preconditions)
 

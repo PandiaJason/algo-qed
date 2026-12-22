@@ -751,6 +751,26 @@ class SymbolicEngine:
                         cur = right
                         cur_ir = comp_expr
                         continue
+                if op in ("<", "<=", ">", ">=") and cur.sort() != right.sort():
+                    if {cur.sort(), right.sort()} == {z3.IntSort(), z3.RealSort()}:
+                        cur = z3.ToReal(cur) if z3.is_int(cur) else cur
+                        right = z3.ToReal(right) if z3.is_int(right) else right
+                    else:
+                        raise UnsupportedSyntaxError(
+                            f"Comparison '{op}' unsupported for sorts {cur.sort()} and {right.sort()}",
+                            expr.location,
+                        )
+                if op in ("==", "!=") and cur.sort() != right.sort() and not (
+                    (z3.is_bool(cur) and z3.is_int(right)) or (z3.is_int(cur) and z3.is_bool(right))
+                ):
+                    if {cur.sort(), right.sort()} == {z3.IntSort(), z3.RealSort()}:
+                        cur = z3.ToReal(cur) if z3.is_int(cur) else cur
+                        right = z3.ToReal(right) if z3.is_int(right) else right
+                    else:
+                        clauses.append(z3.BoolVal(op == "!="))
+                        cur = right
+                        cur_ir = comp_expr
+                        continue
                 if op == "==":
                     if z3.is_bool(cur) and z3.is_int(right):
                         cur = py_bool_to_int(cur)
@@ -905,6 +925,20 @@ class SymbolicEngine:
                 return z3.SuffixOf(suffix, target)
             if expr.method_name == "append" and len(expr.args) == 1 and z3.is_seq(target):
                 val = self._eval_expr(expr.args[0], state, emit_safety, in_old)
+                if z3.is_expr(target) and target.decl().name() == "seq.empty" and target.sort().basis() != val.sort():
+                    return z3.Unit(val)
+                if target.sort().basis() != val.sort():
+                    if {target.sort().basis(), val.sort()} == {z3.IntSort(), z3.RealSort()}:
+                        if z3.is_int(val):
+                            val = z3.ToReal(val)
+                        else:
+                            raise UnsupportedSyntaxError(
+                                f"Cannot append {val.sort()} to {target.sort()}", expr.location
+                            )
+                    else:
+                        raise UnsupportedSyntaxError(
+                            f"Cannot append {val.sort()} to {target.sort()}", expr.location
+                        )
                 return z3.Concat(target, z3.Unit(val))
             raise UnsupportedSyntaxError(
                 f"Method call '.{expr.method_name}()' is not yet supported", expr.location
@@ -1278,6 +1312,21 @@ class SymbolicEngine:
                     seq = state.env.get(name)
                     if seq is not None and z3.is_seq(seq):
                         val = self._eval_expr(stmt.expr.args[0], state, emit_safety=True)
+                        if seq.decl().name() == "seq.empty" and seq.sort().basis() != val.sort():
+                            state.env[name] = z3.Unit(val)
+                            return [state]
+                        if seq.sort().basis() != val.sort():
+                            self.has_unsupported = True
+                            self._record_obligation(
+                                prop_type=PropertyType.POSTCONDITION,
+                                description=f"Incompatible append on '{name}'",
+                                location=stmt.location,
+                                status=ObligationStatus.UNSUPPORTED,
+                                reason=f"Cannot append {val.sort()} to {seq.sort()}",
+                            )
+                            state.raised = "__UNSUPPORTED__"
+                            state.terminated = True
+                            return [state]
                         state.env[name] = z3.Concat(seq, z3.Unit(val))
                         return [state]
             try:
