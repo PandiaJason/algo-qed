@@ -41,3 +41,23 @@ pytest tests/test_differential_fuzz.py
 
 - **200 randomized positive functions** (random integers, `+`, `-`, `*`, `//`, `%`, branching): **200/200 `VERIFIED`** matching actual Python execution.
 - **200 mutated negative functions** (off-by-one postcondition): **200/200 `DISPROVEN`**.
+
+## Curated Edge-Case Suite (Happy-Path Tests vs ALGO(qed))
+
+> Note: this is a curated suite of realistic boundary/contract bugs (not an external HumanEval/SWE-bench dataset).
+
+Command:
+
+```bash
+python benchmarks/edge_case_suite.py
+```
+
+| Metric | Result |
+|---|---:|
+| Buggy Python functions passing happy-path tests | `20 / 20` |
+| Caught by ALGO(qed) as `DISPROVEN` | **`20 / 20`** (`100%`) |
+| Counterexamples confirmed by isolated replay | **`20 / 20`** (`100%`) |
+| Correct control functions `VERIFIED ∎` | **`10 / 10`** (`0` false positives) |
+| Go `strict` `int32` overflow caught | `true` |
+| C++ `INT32_MIN / -1` UB caught | `true` |
+| Total elapsed / median per function (with replay) | `1528.53 ms` / `35.18 ms` |
