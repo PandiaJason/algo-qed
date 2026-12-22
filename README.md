@@ -378,6 +378,7 @@ Unannotated loops are bounded and reported as `BOUNDED_VERIFIED` — never `VERI
 - [Security & Trusted Computing Base](docs/security_and_tcb.md) — threat model, sandbox, and TCB
 - [Capability Matrix](docs/capability_matrix.md) — implemented vs planned features
 - [AGENTS.md](AGENTS.md) — drop-in instructions for AI coding agents (Claude Code, Cursor, Codex, Antigravity)
+- [SKILL.md](SKILL.md) — reusable agent skill definition for integrating `algo-qed` via CLI or MCP
 - [Changelog](CHANGELOG.md) — release history
 
 ## Development
