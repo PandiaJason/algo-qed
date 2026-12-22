@@ -97,3 +97,32 @@ Total elapsed: **`12411.66 ms`** (**`0.08 ms`** median per problem).
 4. `lambda` expressions (`5`)
 5. `str()` calls (`4`)
 6. `set()` / `isinstance()` / `.join()` / `list()` / tuple-target comprehensions (`3` each)
+
+## 3-Way Comparison: ALGO(qed) vs Random Fuzzing vs Hypothesis (`bigcode/humanevalpack`)
+
+Reproducible zero-contract, no-crash comparison across all **164 problems** in `bigcode/humanevalpack` (Python split — both `buggy_solution` and `canonical_solution`):
+
+```bash
+python benchmarks/differential_comparison.py --data /path/to/humanevalpack_python.json --split buggy_solution
+python benchmarks/differential_comparison.py --data /path/to/humanevalpack_python.json --split canonical_solution
+```
+
+| Metric | `ALGO(qed)` (Z3 + replay) | Random Fuzzing (1,000 trials) | Hypothesis `6.177.1` (200 ex., no shrink) |
+|---|---:|---:|---:|
+| **`buggy_solution` crashes caught** | `6` (`6/6` replay-confirmed) | `123` | `122` |
+| **`buggy_solution` `VERIFIED` / `BOUNDED_VERIFIED`** | `10` / `25` | Cannot prove | Cannot prove |
+| **`buggy_solution` `UNSUPPORTED` / `ERROR`** | `123` / **`0`** | `0` | `0` |
+| **`buggy_solution` median / total time** | **`0.64 ms`** / `12.80 s` | `0.06 ms` / `7.57 s` | `1.92 ms` / `11.27 s` |
+| **`canonical_solution` crashes caught** | `4` (`4/4` replay-confirmed) | `123` | `121` |
+| **`canonical_solution` `VERIFIED` / `BOUNDED_VERIFIED`** | `9` / `28` | Cannot prove | Cannot prove |
+| **`canonical_solution` `UNSUPPORTED` / `ERROR`** | `123` / **`0`** | `0` | `0` |
+| **`canonical_solution` median / total time** | **`0.67 ms`** / `13.09 s` | `0.05 ms` / `6.57 s` | `1.94 ms` / `12.50 s` |
+
+### Honest Takeaways
+1. **Coverage is ALGO(qed)'s main gap vs dynamic testers.** Random fuzzing and Hypothesis run arbitrary Python immediately; ALGO(qed) honestly reports `UNSUPPORTED` on `123/164` (`75.0%`).
+2. **Where fuzzing/Hypothesis hit `~123` crashes even on `canonical_solution`:** Most of those are unconstrained missing-precondition crashes (e.g., empty lists, wrong fallback types for untyped params) that standard unit tests never pass.
+3. **Where ALGO(qed) wins:**
+   - **Mathematical proof (impossible for fuzzers):** `10` `buggy_solution`s and `9` `canonical_solution`s were **proven crash-free for all inputs** (`VERIFIED ∎`), with **`0` verifier errors** and **`100%` replay confirmation** (`6/6` and `4/4`).
+   - **Speed vs Hypothesis:** **`~3×` faster median latency** (`0.64 ms` vs `1.92 ms` per function).
+   - **Beat Hypothesis on 1 problem in each split** (`qed=1, fuzz=1, hyp=0`: `1` in `buggy_solution`, `1` in `canonical_solution`).
+4. **Scientific honesty:** On *uncontracted* easy-to-hit crashes (`[]`, `0`, `-1`), fuzzers already find everything ALGO(qed) finds (plus the `123` functions ALGO(qed) doesn't model yet). Z3's unique advantage is **exhaustiveness** (proving no failing input exists) and **narrow-constraint bugs** (`x == 4281739`, `INT32_MIN / -1`, functional contract violations).
