@@ -12,8 +12,11 @@ Use this skill whenever code correctness beyond unit tests matters. **ALGO(qed)*
 **AI generates. Humans specify. ALGO(qed) verifies.**
 
 - Never treat green unit tests as proof.
-- Never weaken or delete a human-written contract just to make verification pass.
+- Never weaken, modify, or delete a human-written contract without explicit human approval.
 - Never invent a verification status. Only report the exact verdict returned by `algo-qed` / Z3.
+- `VERIFIED` means **the specified obligations are proven under supported semantics** — not that the entire program is globally safe outside those obligations.
+- `BOUNDED_VERIFIED` must **never** be accepted or presented as a full mathematical proof.
+- For critical operations (money, quotas, permissions, buffer/offset math), require **meaningful correctness contracts** — not just runtime safety checks.
 
 ## When to Apply
 
@@ -102,8 +105,8 @@ The same pattern works in Go and C++ with `// @requires` / `// @ensures`.
 
 | Exit | Status | Meaning | Agent Action |
 |---:|---|---|---|
-| `0` | `VERIFIED ∎` | All obligations proved | Report success within modeled semantics. |
-| `0` | `BOUNDED_VERIFIED` | Loops checked only up to bound | State the bound clearly. Do not claim unbounded proof. |
+| `0` | `VERIFIED ∎` | Specified obligations proved under supported semantics | Report verified for the stated contracts & modeled subset only (not whole-program safety). |
+| `0` | `BOUNDED_VERIFIED` | Loops checked only up to bound | State the bound clearly. Never accept or present as full mathematical proof. |
 | `1` | `DISPROVEN` | Counterexample found | Show the counterexample & reproduction status, fix the implementation (never the contract), re-verify. |
 | `2` | `INVALID_CONTRACT` | Malformed, unsafe, or contradictory precondition | Ask the human to clarify the intended specification. |
 | `3` | `INCONCLUSIVE` | Solver timeout / `UNKNOWN` | Report honestly. Do not claim success. |
@@ -121,11 +124,11 @@ Always surface the full counterexample and reproduction status when status is `D
 ## Agent Workflow
 
 1. Identify critical functions (money, indexes, fixed-width arithmetic, safety properties).
-2. Propose or refine contracts with the human. Prefer the strongest correct contracts the human accepts.
+2. Propose or refine **meaningful correctness contracts** with the human (not just runtime safety checks). Prefer the strongest accurate contracts the human approves.
 3. Add contracts as comments (zero-import) or decorators.
 4. Run `algo-qed verify`.
 5. On `DISPROVEN`: present the exact counterexample, fix the code, re-run.
-6. On `INVALID_CONTRACT` or `UNSUPPORTED`: escalate to the human; do not silently weaken the contract.
+6. On `INVALID_CONTRACT` or `UNSUPPORTED`: escalate to the human; do not modify or weaken the contract without explicit human approval.
 7. Never claim "verified" unless the tool returned `VERIFIED` or clearly qualified `BOUNDED_VERIFIED`.
 
 ## Common Patterns

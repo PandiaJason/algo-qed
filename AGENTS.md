@@ -7,7 +7,10 @@ This file defines how AI coding agents should use **ALGO(qed)** when writing, ed
 **AI generates. Humans specify. ALGO(qed) verifies.**
 
 - Never treat passing unit tests as a mathematical proof.
-- Never modify or weaken a human-defined contract (`@requires`, `@ensures`, `# @requires`, `// @requires`) just to make verification pass.
+- Never modify, weaken, or delete a human-defined contract (`@requires`, `@ensures`, `# @requires`, `// @requires`) without explicit human approval.
+- `VERIFIED` means only that the **specified obligations are proven under supported semantics** — never claim whole-program safety outside them.
+- `BOUNDED_VERIFIED` must **never** be accepted or presented as full mathematical proof.
+- Critical operations require **meaningful correctness contracts**, not just runtime safety checks.
 - Never decide the verification status yourself — only report the verdict returned by `algo-qed` / Z3.
 
 ## How to Verify Code
