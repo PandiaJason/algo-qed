@@ -10,14 +10,14 @@ Command:
 python benchmarks/stdlib_audit.py
 ```
 
-Scope: 10 real CPython 3.12 stdlib files (`bisect.py`, `colorsys.py`, `operator.py`, `calendar.py`, `string.py`, `textwrap.py`, `stat.py`, `keyword.py`, `fnmatch.py`, `copyreg.py`) — **113 top-level functions**, **336.41 ms total** (**0.05 ms** median per function).
+Scope: 10 real CPython 3.12 stdlib files (`bisect.py`, `colorsys.py`, `operator.py`, `calendar.py`, `string.py`, `textwrap.py`, `stat.py`, `keyword.py`, `fnmatch.py`, `copyreg.py`) — **113 top-level functions**, **420.48 ms total** (**0.06 ms** median per function).
 
 | Verdict | Count | Share | Meaning |
 |---|---:|---:|---|
-| `VERIFIED` | `27` | `23.9%` | Safety obligations & termination proved under modeled semantics |
-| `DISPROVEN` | `13` | `11.5%` | Found unguarded div/mod by zero, bounds, or exception paths |
-| `UNSUPPORTED` | `69` | `61.1%` | Explicitly rejected unmodeled Python features (never faked) |
-| `ERROR` | `4` | `3.5%` | Internal verifier errors (tracked for fixing) |
+| `VERIFIED` | `28` | `24.8%` | Safety obligations & termination proved under modeled semantics |
+| `DISPROVEN` | `14` | `12.4%` | Found unguarded div/mod by zero, bounds, or exception paths |
+| `UNSUPPORTED` | `70` | `61.9%` | Explicitly rejected unmodeled Python features (never faked) |
+| `ERROR` | `1` | `0.9%` | Down from `4` (`3.5%`) after fixing Z3 sort mismatches |
 
 ### Top Unsupported / Error Reasons
 

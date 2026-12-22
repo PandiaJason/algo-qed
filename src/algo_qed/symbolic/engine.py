@@ -438,6 +438,13 @@ class SymbolicEngine:
                 return operand
             if expr.op == "not":
                 return z3.Not(py_to_bool(operand))
+            if expr.op == "~":
+                if z3.is_bv(operand):
+                    return ~operand
+                raise UnsupportedSyntaxError(
+                    "Bitwise '~' is only supported on fixed-width bit-vectors (not unbounded Python int)",
+                    expr.location,
+                )
             raise UnsupportedSyntaxError(f"Unsupported unary operator '{expr.op}'", expr.location)
 
         if isinstance(expr, BinOp):
@@ -586,6 +593,16 @@ class SymbolicEngine:
                                 f"Signed remainder overflow (INT{bits}_MIN % -1) in {expr.pretty()}",
                             )
                     return z3.URem(left, right) if is_unsigned else z3.SRem(left, right)
+                if expr.op == "&":
+                    return left & right
+                if expr.op == "|":
+                    return left | right
+                if expr.op == "^":
+                    return left ^ right
+                if expr.op == "<<":
+                    return left << right
+                if expr.op == ">>":
+                    return z3.LShR(left, right) if is_unsigned else (left >> right)
                 raise UnsupportedSyntaxError(
                     f"Operator '{expr.op}' is not supported for fixed-width bit-vectors", expr.location
                 )
@@ -751,24 +768,24 @@ class SymbolicEngine:
                 elif op == "in":
                     if z3.is_string(right) and z3.is_string(cur):
                         clauses.append(z3.Contains(right, cur))
-                    elif z3.is_seq(right):
+                    elif z3.is_seq(right) and right.sort().basis() == cur.sort():
                         clauses.append(z3.Contains(right, z3.Unit(cur)))
-                    elif z3.is_array(right) and z3.is_bool(z3.Select(right, cur)):
+                    elif z3.is_array(right) and right.sort().domain() == cur.sort() and z3.is_bool(z3.Select(right, cur)):
                         clauses.append(z3.Select(right, cur))
                     else:
                         raise UnsupportedSyntaxError(
-                            f"'in' operator unsupported for sort {right.sort()}", expr.location
+                            f"'in' operator unsupported for {cur.sort()} in {right.sort()}", expr.location
                         )
                 elif op == "not in":
                     if z3.is_string(right) and z3.is_string(cur):
                         clauses.append(z3.Not(z3.Contains(right, cur)))
-                    elif z3.is_seq(right):
+                    elif z3.is_seq(right) and right.sort().basis() == cur.sort():
                         clauses.append(z3.Not(z3.Contains(right, z3.Unit(cur))))
-                    elif z3.is_array(right) and z3.is_bool(z3.Select(right, cur)):
+                    elif z3.is_array(right) and right.sort().domain() == cur.sort() and z3.is_bool(z3.Select(right, cur)):
                         clauses.append(z3.Not(z3.Select(right, cur)))
                     else:
                         raise UnsupportedSyntaxError(
-                            f"'not in' operator unsupported for sort {right.sort()}", expr.location
+                            f"'not in' operator unsupported for {cur.sort()} in {right.sort()}", expr.location
                         )
                 elif op == "is":
                     clauses.append(cur == right)
@@ -784,6 +801,15 @@ class SymbolicEngine:
             cond = py_to_bool(self._eval_expr(expr.condition, state, emit_safety, in_old))
             then_v = self._eval_expr(expr.then_expr, state, False, in_old)
             else_v = self._eval_expr(expr.else_expr, state, False, in_old)
+            if then_v.sort() != else_v.sort():
+                if {then_v.sort(), else_v.sort()} == {z3.IntSort(), z3.RealSort()}:
+                    then_v = z3.ToReal(then_v) if z3.is_int(then_v) else then_v
+                    else_v = z3.ToReal(else_v) if z3.is_int(else_v) else else_v
+                else:
+                    raise UnsupportedSyntaxError(
+                        f"Incompatible branch sorts in conditional expression: {then_v.sort()} vs {else_v.sort()}",
+                        expr.location,
+                    )
             return z3.If(cond, then_v, else_v)
 
         if isinstance(expr, Quantifier):
@@ -801,16 +827,20 @@ class SymbolicEngine:
                         state.env[name] = prev
             return z3.ForAll(q_vars, body) if expr.kind == "forall" else z3.Exists(q_vars, body)
 
-        if isinstance(expr, ListLit):
+        if isinstance(expr, (ListLit, TupleLit)):
             if not expr.elements:
                 return z3.Empty(z3.SeqSort(z3.IntSort()))
-            units = [z3.Unit(self._eval_expr(e, state, emit_safety, in_old)) for e in expr.elements]
-            return z3.Concat(*units) if len(units) > 1 else units[0]
-
-        if isinstance(expr, TupleLit):
-            if not expr.elements:
-                return z3.Empty(z3.SeqSort(z3.IntSort()))
-            units = [z3.Unit(self._eval_expr(e, state, emit_safety, in_old)) for e in expr.elements]
+            vals = [self._eval_expr(e, state, emit_safety, in_old) for e in expr.elements]
+            sorts = {v.sort() for v in vals}
+            if len(sorts) > 1:
+                if sorts == {z3.IntSort(), z3.RealSort()}:
+                    vals = [z3.ToReal(v) if z3.is_int(v) else v for v in vals]
+                else:
+                    raise UnsupportedSyntaxError(
+                        f"Heterogeneous sequence sorts are not yet supported: {[str(s) for s in sorts]}",
+                        expr.location,
+                    )
+            units = [z3.Unit(v) for v in vals]
             return z3.Concat(*units) if len(units) > 1 else units[0]
 
         if isinstance(expr, Index):
