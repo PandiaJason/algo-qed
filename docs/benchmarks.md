@@ -61,3 +61,36 @@ python benchmarks/edge_case_suite.py
 | Go `strict` `int32` overflow caught | `true` |
 | C++ `INT32_MIN / -1` UB caught | `true` |
 | Total elapsed / median per function (with replay) | `1528.53 ms` / `35.18 ms` |
+
+## Official OpenAI HumanEval Audit (164 Problems, Zero Contracts)
+
+Un-cherry-picked scan of all **164 canonical solutions** from OpenAI's public `HumanEval.jsonl.gz` (zero edits, zero contracts):
+
+```bash
+python benchmarks/humaneval_audit.py
+```
+
+Total elapsed: **`8553.22 ms`** (**`0.06 ms`** median per problem).
+
+| Verdict | Count | Share |
+|---|---:|---:|
+| `VERIFIED` | `9` | `5.5%` |
+| `BOUNDED_VERIFIED` | `9` | `5.5%` |
+| `DISPROVEN` | `3` | `1.8%` |
+| `UNSUPPORTED` | `140` | `85.4%` |
+| `ERROR` | `3` | `1.8%` |
+
+### Real Counterexamples Found in Canonical Solutions (Without Preconditions)
+
+- **`HumanEval/35` (`max_element`)** → `IndexError on l[0]` with `l = []`
+- **`HumanEval/46` (`fib4`)** → `IndexError on results[n]` with `n = -5`
+- **`HumanEval/49` (`modp`)** → `p != 0 (modulo by zero)` with `n = 1, p = 0`
+
+### Top Coverage Blockers on HumanEval
+
+1. Non-`range()` `for` loops (`25`)
+2. List comprehensions (`22`)
+3. Nested helper `FunctionDef` (`10`)
+4. `len()` on unsupported sorts (`8`)
+5. Local `import` statements (`7`)
+6. Tuple unpacking assignment (`6`)
