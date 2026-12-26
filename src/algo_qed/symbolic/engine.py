@@ -210,6 +210,13 @@ class SymbolicEngine:
     def _is_mutable_val(self, val: Any) -> bool:
         return isinstance(val, _SymDict) or (z3.is_seq(val) and not z3.is_string(val))
 
+    def _is_nested_mutable_seq(self, val: Any) -> bool:
+        """True iff `val` is a mutable list whose elements are themselves mutable containers."""
+        if not (z3.is_seq(val) and not z3.is_string(val)):
+            return False
+        basis = val.sort().basis()
+        return (isinstance(basis, z3.SeqSortRef) and basis != z3.StringSort()) or isinstance(basis, z3.ArraySortRef)
+
     def _taint_alias_group(self, state: SymbolicState, name: str) -> None:
         """Bidirectionally taint `name` and all variables sharing its object ID as unknown (-1)."""
         oid = state.obj_ids.get(name)
@@ -1397,8 +1404,12 @@ class SymbolicEngine:
                     self._obj_counter += 1
                     state.obj_ids[stmt.target] = self._obj_counter
                 elif isinstance(stmt.value, BinOp) and stmt.value.op == "+":
-                    self._obj_counter += 1
-                    state.obj_ids[stmt.target] = self._obj_counter
+                    if self._is_nested_mutable_seq(val):
+                        self._taint_free_mutable_vars(state, stmt.value)
+                        state.obj_ids[stmt.target] = -1
+                    else:
+                        self._obj_counter += 1
+                        state.obj_ids[stmt.target] = self._obj_counter
                 else:
                     # Indirect/conditional alias (e.g. `a if cond else [1]`, `a or [1]`, calls):
                     # taint referenced mutable vars FIRST while target still holds its old alias
@@ -1465,6 +1476,18 @@ class SymbolicEngine:
                     state.raised = "__UNSUPPORTED__"
                     state.terminated = True
                     return [state]
+                if self._is_mutable_val(val):
+                    self.has_unsupported = True
+                    self._record_obligation(
+                        prop_type=PropertyType.POSTCONDITION,
+                        description=f"Unsupported nested mutable store on '{stmt.target_name}'",
+                        location=stmt.location,
+                        status=ObligationStatus.UNSUPPORTED,
+                        reason="Storing a mutable container inside a dict is not yet supported soundly",
+                    )
+                    state.raised = "__UNSUPPORTED__"
+                    state.terminated = True
+                    return [state]
                 if target_val.is_empty_untyped:
                     k_sort, v_sort = idx.sort(), val.sort()
                     vals_arr = z3.Store(z3.Const(self._fresh("dict_vals"), z3.ArraySort(k_sort, v_sort)), idx, val)
@@ -1520,6 +1543,18 @@ class SymbolicEngine:
                 return [state]
             idx = self._eval_expr(stmt.index, state, emit_safety=True)
             val = self._eval_expr(stmt.value, state, emit_safety=True)
+            if self._is_mutable_val(val):
+                self.has_unsupported = True
+                self._record_obligation(
+                    prop_type=PropertyType.POSTCONDITION,
+                    description=f"Unsupported nested mutable store on '{stmt.target_name}'",
+                    location=stmt.location,
+                    status=ObligationStatus.UNSUPPORTED,
+                    reason="Storing a mutable container inside another list is not yet supported soundly",
+                )
+                state.raised = "__UNSUPPORTED__"
+                state.terminated = True
+                return [state]
             length = z3.Length(seq)
             self._check_implication(
                 state,
@@ -1570,6 +1605,18 @@ class SymbolicEngine:
                 stmt.op == "+" and z3.is_seq(val) and not z3.is_string(val)
             )
             if is_mutable_list_iadd:
+                if self._is_nested_mutable_seq(val):
+                    self.has_unsupported = True
+                    self._record_obligation(
+                        prop_type=PropertyType.POSTCONDITION,
+                        description=f"Unsupported nested mutable '+=' on '{stmt.target}'",
+                        location=stmt.location,
+                        status=ObligationStatus.UNSUPPORTED,
+                        reason="In-place '+=' with nested mutable containers is not yet supported soundly",
+                    )
+                    state.raised = "__UNSUPPORTED__"
+                    state.terminated = True
+                    return [state]
                 if state.obj_ids.get(stmt.target) == -1:
                     self.has_unsupported = True
                     self._record_obligation(
@@ -1638,6 +1685,18 @@ class SymbolicEngine:
                             state.terminated = True
                             return [state]
                         val = self._eval_expr(stmt.expr.args[0], state, emit_safety=True)
+                        if self._is_mutable_val(val):
+                            self.has_unsupported = True
+                            self._record_obligation(
+                                prop_type=PropertyType.POSTCONDITION,
+                                description=f"Unsupported nested mutable '.append()' on '{name}'",
+                                location=stmt.location,
+                                status=ObligationStatus.UNSUPPORTED,
+                                reason="Appending a mutable container into another list is not yet supported soundly",
+                            )
+                            state.raised = "__UNSUPPORTED__"
+                            state.terminated = True
+                            return [state]
                         if seq.decl().name() == "seq.empty" and seq.sort().basis() != val.sort():
                             self._store_mutable(state, name, z3.Unit(val))
                             return [state]

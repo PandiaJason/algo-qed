@@ -610,3 +610,45 @@ def rebind(x: int) -> int:
     reports = {r.function_name: r for r in verify_source(src)}
     for name in ("shared", "nested", "rebind"):
         assert reports[name].status == VerificationStatus.UNSUPPORTED, f"{name} got {reports[name].status}"
+
+
+def test_astra_nested_container_operations_unsupported():
+    src = '''
+# @requires x >= 2
+# @ensures result == 0
+def append_nested(x: int) -> int:
+    a = [0]
+    box = [[1]]
+    box.append(a)
+    a[0] = x
+    return box[1][0]
+
+# @requires x >= 2
+# @ensures result == 0
+def store_nested(x: int) -> int:
+    a = [0]
+    box = [[1]]
+    box[0] = a
+    a[0] = x
+    return box[0][0]
+
+# @requires x >= 2
+# @ensures result == 0
+def concat_nested(x: int) -> int:
+    a = [0]
+    box = [[1]] + [a]
+    a[0] = x
+    return box[1][0]
+
+# @requires x >= 2
+# @ensures result == 0
+def extend_nested(x: int) -> int:
+    a = [0]
+    box = [[1]]
+    box += [a]
+    a[0] = x
+    return box[1][0]
+'''
+    reports = {r.function_name: r for r in verify_source(src)}
+    for name in ("append_nested", "store_nested", "concat_nested", "extend_nested"):
+        assert reports[name].status == VerificationStatus.UNSUPPORTED, f"{name} got {reports[name].status}"

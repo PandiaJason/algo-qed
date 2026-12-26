@@ -5,6 +5,15 @@ All notable changes to ALGO(qed) will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.8] - 2026-12-27
+
+### Fixed
+- **Soundness:** Resolved all 4 nested mutable container operations (17/17 cumulative audit findings fixed):
+  - Added `_is_nested_mutable_seq(val)` to detect lists whose elements are mutable containers (`SeqSortRef` ≠ `StringSort`, or `ArraySortRef`).
+  - Rejected storing mutable containers via `.append()`, list `box[i] = a`, dict `d[k] = a`, and nested in-place `box += [a]` as `UNSUPPORTED`.
+  - Tainted free mutable variables and marked target unknown (`-1`) on nested mutable sequence concatenation (`box = [[1]] + [a]`).
+- Added regression test `test_astra_nested_container_operations_unsupported` in `tests/test_soundness_audit.py`.
+
 ## [0.1.7] - 2026-12-27
 
 ### Fixed
