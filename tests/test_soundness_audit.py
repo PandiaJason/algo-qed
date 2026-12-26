@@ -652,3 +652,44 @@ def extend_nested(x: int) -> int:
     reports = {r.function_name: r for r in verify_source(src)}
     for name in ("append_nested", "store_nested", "concat_nested", "extend_nested"):
         assert reports[name].status == VerificationStatus.UNSUPPORTED, f"{name} got {reports[name].status}"
+
+
+def test_astra_expr_effects_dict_keys_and_call_mutation_fixed():
+    src = '''
+# @requires x >= 2
+# @ensures result == 1
+def append_expr(x: int) -> int:
+    a = [0]
+    ignored = a.append(x)
+    return len(a)
+
+# @requires x >= 2
+# @ensures result == True
+def lookup(x: int) -> bool:
+    d = {1: 7}
+    return d.get(x) == 0
+
+# @requires x >= 2
+# @ensures result == 0
+def bool_key(x: int) -> int:
+    d = {1: x}
+    return d.get(True, 0)
+
+# @ensures result == 1
+def grow(a: list[int]) -> int:
+    a.append(2)
+    return 1
+
+# @requires x >= 2
+# @ensures result == 1
+def caller(x: int) -> int:
+    a = [x]
+    ignored = grow(a)
+    return len(a)
+'''
+    reports = {r.function_name: r for r in verify_source(src)}
+    assert reports["append_expr"].status == VerificationStatus.UNSUPPORTED
+    assert reports["lookup"].status == VerificationStatus.UNSUPPORTED
+    assert reports["bool_key"].status == VerificationStatus.DISPROVEN
+    assert reports["bool_key"].counterexamples[0].confirmed is True
+    assert reports["caller"].status == VerificationStatus.UNSUPPORTED

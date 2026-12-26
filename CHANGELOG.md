@@ -5,6 +5,17 @@ All notable changes to ALGO(qed) will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.9] - 2026-12-27
+
+### Fixed
+- **Soundness:** Resolved all 4 side-effect & dict-semantics findings (21/21 cumulative audit findings fixed):
+  - Rejected in-place `.append()` inside expressions (`ignored = a.append(x)`) as `UNSUPPORTED`.
+  - Fixed omitted `dict.get(key)` default (no longer silently defaults to `0`; returns `PY_NONE_VAL` for empty/disjoint-key dicts and `UNSUPPORTED` otherwise).
+  - Normalized Python `bool` dict keys to `int` (`True → 1`, `False → 0`) across `DictLit`, `Index`, `IndexAssignStmt`, `dict.get()`, and `in`/`not in`.
+  - Rejected passing mutable containers (`list`/`dict`) to known functions without mutation summaries as `UNSUPPORTED`.
+  - Set `state.raised = "__UNSUPPORTED__"` when `AssignStmt`, `FieldAssignStmt`, or `AugAssignStmt` catches `UnsupportedSyntaxError`, preventing partial states from leaking into postcondition checks.
+- Added regression test `test_astra_expr_effects_dict_keys_and_call_mutation_fixed` in `tests/test_soundness_audit.py`.
+
 ## [0.1.8] - 2026-12-27
 
 ### Fixed

@@ -875,10 +875,11 @@ class SymbolicEngine:
                     clauses.append(cur >= right)
                 elif op == "in":
                     if isinstance(right, _SymDict):
+                        cur_k = py_bool_to_int(cur) if z3.is_bool(cur) else cur
                         if right.is_empty_untyped:
                             clauses.append(z3.BoolVal(False))
-                        elif right.key_sort == cur.sort():
-                            clauses.append(z3.Select(right.present, cur))
+                        elif right.key_sort == cur_k.sort():
+                            clauses.append(z3.Select(right.present, cur_k))
                         else:
                             clauses.append(z3.BoolVal(False))
                     elif z3.is_string(right) and z3.is_string(cur):
@@ -893,10 +894,11 @@ class SymbolicEngine:
                         )
                 elif op == "not in":
                     if isinstance(right, _SymDict):
+                        cur_k = py_bool_to_int(cur) if z3.is_bool(cur) else cur
                         if right.is_empty_untyped:
                             clauses.append(z3.BoolVal(True))
-                        elif right.key_sort == cur.sort():
-                            clauses.append(z3.Not(z3.Select(right.present, cur)))
+                        elif right.key_sort == cur_k.sort():
+                            clauses.append(z3.Not(z3.Select(right.present, cur_k)))
                         else:
                             clauses.append(z3.BoolVal(True))
                     elif z3.is_string(right) and z3.is_string(cur):
@@ -979,6 +981,7 @@ class SymbolicEngine:
             target = self._eval_expr(expr.target, state, emit_safety, in_old)
             idx = self._eval_expr(expr.index, state, emit_safety, in_old)
             if isinstance(target, _SymDict):
+                idx = py_bool_to_int(idx) if z3.is_bool(idx) else idx
                 if target.is_empty_untyped:
                     if emit_safety:
                         self._check_implication(
@@ -1052,11 +1055,16 @@ class SymbolicEngine:
             target = self._eval_expr(expr.target, state, emit_safety, in_old)
             if isinstance(target, _SymDict) and expr.method_name == "get" and 1 <= len(expr.args) <= 2:
                 key = self._eval_expr(expr.args[0], state, emit_safety, in_old)
-                default_val = (
-                    self._eval_expr(expr.args[1], state, emit_safety, in_old)
-                    if len(expr.args) == 2
-                    else z3.IntVal(0)
-                )
+                key = py_bool_to_int(key) if z3.is_bool(key) else key
+                if len(expr.args) == 1:
+                    if target.is_empty_untyped or target.key_sort != key.sort():
+                        return PY_NONE_VAL
+                    raise UnsupportedSyntaxError(
+                        "dict.get(key) without an explicit default can return None or a value; "
+                        "use dict.get(key, default) or guard with 'if key in d:'",
+                        expr.location,
+                    )
+                default_val = self._eval_expr(expr.args[1], state, emit_safety, in_old)
                 if target.is_empty_untyped or target.key_sort != key.sort():
                     return default_val
                 if default_val.sort() != target.val_sort:
@@ -1078,22 +1086,10 @@ class SymbolicEngine:
                 suffix = self._eval_expr(expr.args[0], state, emit_safety, in_old)
                 return z3.SuffixOf(suffix, target)
             if expr.method_name == "append" and len(expr.args) == 1 and z3.is_seq(target):
-                val = self._eval_expr(expr.args[0], state, emit_safety, in_old)
-                if z3.is_expr(target) and target.decl().name() == "seq.empty" and target.sort().basis() != val.sort():
-                    return z3.Unit(val)
-                if target.sort().basis() != val.sort():
-                    if {target.sort().basis(), val.sort()} == {z3.IntSort(), z3.RealSort()}:
-                        if z3.is_int(val):
-                            val = z3.ToReal(val)
-                        else:
-                            raise UnsupportedSyntaxError(
-                                f"Cannot append {val.sort()} to {target.sort()}", expr.location
-                            )
-                    else:
-                        raise UnsupportedSyntaxError(
-                            f"Cannot append {val.sort()} to {target.sort()}", expr.location
-                        )
-                return z3.Concat(target, z3.Unit(val))
+                raise UnsupportedSyntaxError(
+                    "In-place '.append()' inside an expression is not yet supported; use it as a standalone statement",
+                    expr.location,
+                )
             raise UnsupportedSyntaxError(
                 f"Method call '.{expr.method_name}()' is not yet supported", expr.location
             )
@@ -1113,7 +1109,10 @@ class SymbolicEngine:
                     val_sort=v_sort,
                     is_empty_untyped=True,
                 )
-            k_vals = [self._eval_expr(k, state, emit_safety, in_old) for k in expr.keys]
+            k_vals = [
+                py_bool_to_int(kv) if z3.is_bool(kv) else kv
+                for kv in (self._eval_expr(k, state, emit_safety, in_old) for k in expr.keys)
+            ]
             v_vals = [self._eval_expr(v, state, emit_safety, in_old) for v in expr.values]
             k_sorts = {k.sort() for k in k_vals}
             v_sorts = {v.sort() for v in v_vals}
@@ -1201,6 +1200,13 @@ class SymbolicEngine:
         if name in self.known_functions:
             callee = self.known_functions[name]
             arg_vals = [self._eval_expr(a, state, emit_safety, in_old) for a in expr.args]
+            # Without callee mutation summaries, passing mutable containers into a call
+            # can hide side effects from the caller. Fail loudly as UNSUPPORTED.
+            if any(self._is_mutable_val(v) for v in arg_vals):
+                raise UnsupportedSyntaxError(
+                    f"Passing mutable argument to '{name}()' is not yet supported without mutation summaries",
+                    expr.location,
+                )
 
             # Recursive call termination check via @decreases
             if (
@@ -1384,6 +1390,7 @@ class SymbolicEngine:
                     status=ObligationStatus.UNSUPPORTED,
                     reason=exc.message,
                 )
+                state.raised = "__UNSUPPORTED__"
                 state.terminated = True
                 return [state]
             state.env[stmt.target] = val
@@ -1438,6 +1445,7 @@ class SymbolicEngine:
                     status=ObligationStatus.UNSUPPORTED,
                     reason=exc.message,
                 )
+                state.raised = "__UNSUPPORTED__"
                 state.terminated = True
                 return [state]
             state.old_env.setdefault(key, state.env.get(key, _make_symbol(key)))
@@ -1488,6 +1496,7 @@ class SymbolicEngine:
                     state.raised = "__UNSUPPORTED__"
                     state.terminated = True
                     return [state]
+                idx = py_bool_to_int(idx) if z3.is_bool(idx) else idx
                 if target_val.is_empty_untyped:
                     k_sort, v_sort = idx.sort(), val.sort()
                     vals_arr = z3.Store(z3.Const(self._fresh("dict_vals"), z3.ArraySort(k_sort, v_sort)), idx, val)
@@ -1599,6 +1608,7 @@ class SymbolicEngine:
                     status=ObligationStatus.UNSUPPORTED,
                     reason=exc.message,
                 )
+                state.raised = "__UNSUPPORTED__"
                 state.terminated = True
                 return [state]
             is_mutable_list_iadd = (
