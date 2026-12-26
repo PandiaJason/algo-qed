@@ -539,3 +539,43 @@ def extend_list_ok(x: int) -> int:
     assert reports["extend_list"].status == VerificationStatus.DISPROVEN
     assert reports["extend_list"].counterexamples[0].confirmed is True
     assert reports["extend_list_ok"].status == VerificationStatus.VERIFIED
+
+
+def test_astra_reverse_aliasing_soundness_fixed():
+    src = '''
+# @requires x >= 2
+# @ensures result == 0
+def reverse_conditional(x: int) -> int:
+    a = [0]
+    b = a if x > 0 else [1]
+    a[0] = x
+    return b[0]
+
+# @requires x >= 2
+# @ensures result == 1
+def reverse_append(x: int) -> int:
+    a = [0]
+    b = a or [1]
+    a.append(x)
+    return len(b)
+
+# @requires x >= 2
+# @ensures result == 1
+def reverse_extend(x: int) -> int:
+    a = [0]
+    b = a if x > 0 else [1]
+    a += [x]
+    return len(b)
+
+# @requires x >= 2
+# @ensures result == 0
+def transitive_reverse_alias(x: int) -> int:
+    a = [0]
+    b = a
+    c = b if x > 0 else [1]
+    a[0] = x
+    return c[0]
+'''
+    reports = {r.function_name: r for r in verify_source(src)}
+    for name in ("reverse_conditional", "reverse_append", "reverse_extend", "transitive_reverse_alias"):
+        assert reports[name].status == VerificationStatus.UNSUPPORTED, f"{name} got {reports[name].status}"

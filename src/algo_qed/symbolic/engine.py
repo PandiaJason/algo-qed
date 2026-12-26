@@ -30,6 +30,7 @@ from algo_qed.ir.expressions import (
     TupleLit,
     UnaryOp,
     Var,
+    collect_free_vars,
 )
 from algo_qed.ir.locations import SourceLocation
 from algo_qed.ir.statements import (
@@ -205,6 +206,25 @@ class SymbolicEngine:
         for var_name, var_oid in list(state.obj_ids.items()):
             if var_oid == oid:
                 state.env[var_name] = new_val
+
+    def _is_mutable_val(self, val: Any) -> bool:
+        return isinstance(val, _SymDict) or (z3.is_seq(val) and not z3.is_string(val))
+
+    def _taint_alias_group(self, state: SymbolicState, name: str) -> None:
+        """Bidirectionally taint `name` and all variables sharing its object ID as unknown (-1)."""
+        oid = state.obj_ids.get(name)
+        if oid is None or oid == -1:
+            state.obj_ids[name] = -1
+            return
+        for var_name, var_oid in list(state.obj_ids.items()):
+            if var_oid == oid:
+                state.obj_ids[var_name] = -1
+
+    def _taint_free_mutable_vars(self, state: SymbolicState, expr: IRExpr) -> None:
+        """Taint every mutable variable referenced in `expr` (and its alias group) as unknown (-1)."""
+        for var_name in collect_free_vars(expr):
+            if var_name in state.env and self._is_mutable_val(state.env[var_name]):
+                self._taint_alias_group(state, var_name)
 
     def _fresh(self, prefix: str) -> str:
         self._fresh_counter += 1
@@ -1377,8 +1397,10 @@ class SymbolicEngine:
                     state.obj_ids[stmt.target] = self._obj_counter
                 else:
                     # Indirect/conditional alias (e.g. `a if cond else [1]`, `a or [1]`, calls):
-                    # mark identity as unknown (-1) so any later in-place mutation fails as UNSUPPORTED.
+                    # bidirectionally taint BOTH target and any mutable vars referenced in value
+                    # as unknown (-1), so mutation through EITHER side fails loudly as UNSUPPORTED.
                     state.obj_ids[stmt.target] = -1
+                    self._taint_free_mutable_vars(state, stmt.value)
             else:
                 state.obj_ids.pop(stmt.target, None)
             if stmt.annotation is not None:

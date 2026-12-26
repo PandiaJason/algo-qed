@@ -5,6 +5,12 @@ All notable changes to ALGO(qed) will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.6] - 2026-12-27
+
+### Fixed
+- **Soundness:** Implemented bidirectional may-alias tainting (`_taint_alias_group` + `_taint_free_mutable_vars`) when assigning mutable containers from indirect/conditional expressions (`a if cond else [1]`, `a or [1]`, calls). Both the target and every mutable variable referenced in the RHS (plus their alias groups) are marked unknown (`-1`), so mutations through *either* side fail loudly as `UNSUPPORTED` instead of returning a false `VERIFIED`.
+- Added regression test `test_astra_reverse_aliasing_soundness_fixed` covering `reverse_conditional`, `reverse_append`, `reverse_extend`, and transitive reverse aliasing.
+
 ## [0.1.5] - 2026-12-27
 
 ### Added
