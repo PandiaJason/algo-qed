@@ -46,8 +46,10 @@ def _cmd_verify(args: argparse.Namespace) -> int:
                 timeout_ms=args.timeout,
                 max_paths=args.max_paths,
                 max_loop_unroll=args.max_loop_unroll,
-                export_smtlib=args.export_smtlib,
+                export_smtlib=args.export_smtlib or args.check_proofs,
                 confirm_counterexamples=not args.no_replay,
+                float_mode=args.float_mode,
+                overflow_mode=args.overflow_mode,
             )
         else:
             reports = verify_file(
@@ -68,7 +70,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
 
     if not reports:
         print("No contracted functions found to verify.")
-        return 0
+        return 2 if args.strict else 0
 
     if args.format == "json":
         payload = [r.to_dict() for r in reports]
@@ -93,7 +95,10 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             encoding="utf-8",
         )
 
-    return _worst_status([r.status for r in reports]).exit_code
+    worst = _worst_status([r.status for r in reports])
+    if args.strict and worst == VerificationStatus.BOUNDED_VERIFIED:
+        return 3
+    return worst.exit_code
 
 
 def _cmd_explain(args: argparse.Namespace) -> int:
@@ -214,6 +219,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_verify.add_argument(
         "--check-proofs", action="store_true", help="Extract and structurally check Z3 proof DAGs."
+    )
+    p_verify.add_argument(
+        "--strict",
+        action="store_true",
+        help="Strict CI mode: exit nonzero on BOUNDED_VERIFIED (3) or when no contracted functions are found (2).",
     )
     p_verify.set_defaults(func=_cmd_verify)
 

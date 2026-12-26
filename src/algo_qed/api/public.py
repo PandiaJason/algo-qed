@@ -402,6 +402,8 @@ def verify_directory(
     max_recursion_depth: int = 8,
     export_smtlib: bool = False,
     confirm_counterexamples: bool = True,
+    float_mode: str = "real",
+    overflow_mode: str = "auto",
 ) -> list[VerificationReport]:
     """Recursively verify all Python files in a directory."""
     root = Path(directory).expanduser().resolve()
@@ -419,6 +421,8 @@ def verify_directory(
                 max_recursion_depth=max_recursion_depth,
                 export_smtlib=export_smtlib,
                 confirm_counterexamples=confirm_counterexamples,
+                float_mode=float_mode,
+                overflow_mode=overflow_mode,
             )
         )
     return reports

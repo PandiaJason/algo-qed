@@ -67,6 +67,8 @@ from algo_qed.ir.types import (
     TupleType,
 )
 from algo_qed.semantics.python_semantics import (
+    PY_NONE_VAL,
+    is_py_none,
     py_abs,
     py_bool_to_int,
     py_floor_div,
@@ -188,10 +190,21 @@ class SymbolicEngine:
         self._depth: int = 0
         self._path_count: int = 0
         self._fresh_counter: int = 0
+        self._obj_counter: int = 0
 
     def _next_id(self, prefix: str) -> str:
         self._obligation_seq += 1
         return f"{prefix}_{self._obligation_seq:03d}"
+
+    def _store_mutable(self, state: SymbolicState, name: str, new_val: Any) -> None:
+        """Update `name` and all local variables currently aliased to the same object ID."""
+        oid = state.obj_ids.get(name)
+        if oid is None:
+            state.env[name] = new_val
+            return
+        for var_name, var_oid in list(state.obj_ids.items()):
+            if var_oid == oid:
+                state.env[var_name] = new_val
 
     def _fresh(self, prefix: str) -> str:
         self._fresh_counter += 1
@@ -386,7 +399,7 @@ class SymbolicEngine:
             if isinstance(expr.value, str):
                 return z3.StringVal(expr.value)
             if expr.value is None:
-                return z3.IntVal(0)  # sentinel when compared with None handled below
+                return PY_NONE_VAL
             raise UnsupportedSyntaxError(f"Unsupported constant {expr.value!r}", expr.location)
 
         if isinstance(expr, Var):
@@ -695,24 +708,45 @@ class SymbolicEngine:
             raise UnsupportedSyntaxError(f"Unsupported binary operator '{expr.op}'", expr.location)
 
         if isinstance(expr, BoolOp):
-            # Exact Python short-circuit semantics: each subsequent operand is only
-            # evaluated when prior operands have not short-circuited.
-            if expr.op == "and":
-                parts: list[z3.BoolRef] = []
-                sc_state = state.clone()
-                for v in expr.values:
-                    pv = py_to_bool(self._eval_expr(v, sc_state, emit_safety, in_old))
-                    parts.append(pv)
-                    sc_state.path_conditions.append(pv)
-                return z3.And(*parts) if len(parts) > 1 else parts[0]
-            if expr.op == "or":
-                parts = []
-                sc_state = state.clone()
-                for v in expr.values:
-                    pv = py_to_bool(self._eval_expr(v, sc_state, emit_safety, in_old))
-                    parts.append(pv)
-                    sc_state.path_conditions.append(z3.Not(pv))
-                return z3.Or(*parts) if len(parts) > 1 else parts[0]
+            # Exact Python short-circuit value semantics:
+            #   `a and b` returns `a` if falsy, else `b`
+            #   `a or b`  returns `a` if truthy, else `b`
+            # Each subsequent operand is only safety-checked when prior operands
+            # have not short-circuited.
+            vals: list[Any] = []
+            bools: list[z3.BoolRef] = []
+            sc_state = state.clone()
+            for v in expr.values:
+                raw_v = self._eval_expr(v, sc_state, emit_safety, in_old)
+                if isinstance(raw_v, _SymDict):
+                    raise UnsupportedSyntaxError(
+                        f"Boolean operator '{expr.op}' is not yet supported on dictionaries",
+                        expr.location,
+                    )
+                pv = py_to_bool(raw_v)
+                vals.append(raw_v)
+                bools.append(pv)
+                sc_state.path_conditions.append(pv if expr.op == "and" else z3.Not(pv))
+
+            if len(vals) == 1:
+                return vals[0]
+            if all(z3.is_bool(v) for v in vals):
+                return z3.And(*bools) if expr.op == "and" else z3.Or(*bools)
+
+            # Non-boolean operands: preserve exact operand values using z3.If.
+            sorts = {v.sort() for v in vals}
+            if len(sorts) > 1:
+                if sorts == {z3.IntSort(), z3.RealSort()}:
+                    vals = [z3.ToReal(v) if z3.is_int(v) else v for v in vals]
+                else:
+                    raise UnsupportedSyntaxError(
+                        f"Boolean operator '{expr.op}' with incompatible operand sorts: {[str(s) for s in sorts]}",
+                        expr.location,
+                    )
+            acc = vals[-1]
+            for raw_v, pv in reversed(list(zip(vals[:-1], bools[:-1]))):
+                acc = z3.If(pv, acc, raw_v) if expr.op == "and" else z3.If(pv, raw_v, acc)
+            return acc
 
         if isinstance(expr, Implies):
             ant = py_to_bool(self._eval_expr(expr.antecedent, state, False, in_old))
@@ -849,9 +883,19 @@ class SymbolicEngine:
                             f"'not in' operator unsupported for {cur.sort()} in {right.sort()}", expr.location
                         )
                 elif op == "is":
-                    clauses.append(cur == right)
+                    if isinstance(cur, _SymDict) or isinstance(right, _SymDict):
+                        clauses.append(z3.BoolVal(cur is right))
+                    elif cur.sort() != right.sort():
+                        clauses.append(z3.BoolVal(False))
+                    else:
+                        clauses.append(cur == right)
                 elif op == "is not":
-                    clauses.append(cur != right)
+                    if isinstance(cur, _SymDict) or isinstance(right, _SymDict):
+                        clauses.append(z3.BoolVal(cur is not right))
+                    elif cur.sort() != right.sort():
+                        clauses.append(z3.BoolVal(True))
+                    else:
+                        clauses.append(cur != right)
                 else:
                     raise UnsupportedSyntaxError(f"Unsupported comparison '{op}'", expr.location)
                 cur = right
@@ -1268,7 +1312,10 @@ class SymbolicEngine:
                     )
                     state.raised = "__UNSUPPORTED__"
             else:
-                state.return_value = z3.IntVal(0)
+                if self._current_func is not None and self._current_func.language == "python":
+                    state.return_value = PY_NONE_VAL
+                else:
+                    state.return_value = z3.IntVal(0)
             state.trace.append(f"line {stmt.location.line}: return")
             state.terminated = True
             return [state]
@@ -1313,6 +1360,27 @@ class SymbolicEngine:
                 state.terminated = True
                 return [state]
             state.env[stmt.target] = val
+            # Track mutable container aliasing (lists and dicts; strings are immutable).
+            is_mutable = isinstance(val, _SymDict) or (z3.is_seq(val) and not z3.is_string(val))
+            if is_mutable:
+                if isinstance(stmt.value, Var) and stmt.value.name in state.env:
+                    src_id = state.obj_ids.get(stmt.value.name)
+                    if src_id is None:
+                        self._obj_counter += 1
+                        src_id = self._obj_counter
+                        state.obj_ids[stmt.value.name] = src_id
+                    state.obj_ids[stmt.target] = src_id
+                elif isinstance(stmt.value, (ListLit, DictLit, SetLit)) or (
+                    isinstance(stmt.value, BinOp) and stmt.value.op == "+"
+                ):
+                    self._obj_counter += 1
+                    state.obj_ids[stmt.target] = self._obj_counter
+                else:
+                    # Indirect/conditional alias (e.g. `a if cond else [1]`, `a or [1]`, calls):
+                    # mark identity as unknown (-1) so any later in-place mutation fails as UNSUPPORTED.
+                    state.obj_ids[stmt.target] = -1
+            else:
+                state.obj_ids.pop(stmt.target, None)
             if stmt.annotation is not None:
                 state.var_types[stmt.target] = stmt.annotation
             elif self._is_unsigned_expr(stmt.value, state) and z3.is_bv(val):
@@ -1342,6 +1410,18 @@ class SymbolicEngine:
             return [state]
 
         if isinstance(stmt, IndexAssignStmt):
+            if state.obj_ids.get(stmt.target_name) == -1:
+                self.has_unsupported = True
+                self._record_obligation(
+                    prop_type=PropertyType.POSTCONDITION,
+                    description=f"Unsupported mutation of aliased variable '{stmt.target_name}'",
+                    location=stmt.location,
+                    status=ObligationStatus.UNSUPPORTED,
+                    reason=f"'{stmt.target_name}' has indirect/conditional alias identity; mutation cannot be verified soundly",
+                )
+                state.raised = "__UNSUPPORTED__"
+                state.terminated = True
+                return [state]
             target_val = state.env.get(stmt.target_name)
             if isinstance(target_val, _SymDict):
                 try:
@@ -1363,13 +1443,17 @@ class SymbolicEngine:
                     k_sort, v_sort = idx.sort(), val.sort()
                     vals_arr = z3.Store(z3.Const(self._fresh("dict_vals"), z3.ArraySort(k_sort, v_sort)), idx, val)
                     present_arr = z3.Store(z3.K(k_sort, z3.BoolVal(False)), idx, z3.BoolVal(True))
-                    state.env[stmt.target_name] = _SymDict(
-                        vals=vals_arr,
-                        present=present_arr,
-                        size=z3.IntVal(1),
-                        key_sort=k_sort,
-                        val_sort=v_sort,
-                        is_empty_untyped=False,
+                    self._store_mutable(
+                        state,
+                        stmt.target_name,
+                        _SymDict(
+                            vals=vals_arr,
+                            present=present_arr,
+                            size=z3.IntVal(1),
+                            key_sort=k_sort,
+                            val_sort=v_sort,
+                            is_empty_untyped=False,
+                        ),
                     )
                     return [state]
                 if target_val.key_sort != idx.sort() or target_val.val_sort != val.sort():
@@ -1385,7 +1469,7 @@ class SymbolicEngine:
                     state.terminated = True
                     return [state]
                 new_size = z3.If(z3.Select(target_val.present, idx), target_val.size, target_val.size + 1)
-                state.env[stmt.target_name] = _SymDict(
+                new_dict = _SymDict(
                     vals=z3.Store(target_val.vals, idx, val),
                     present=z3.Store(target_val.present, idx, z3.BoolVal(True)),
                     size=new_size,
@@ -1393,6 +1477,7 @@ class SymbolicEngine:
                     val_sort=target_val.val_sort,
                     is_empty_untyped=False,
                 )
+                self._store_mutable(state, stmt.target_name, new_dict)
                 return [state]
             # Model list/sequence element update via Z3 Concat/Extract
             seq = target_val
@@ -1421,7 +1506,7 @@ class SymbolicEngine:
             norm = py_normalize_index(idx, length)
             prefix = z3.Extract(seq, z3.IntVal(0), norm)
             suffix = z3.Extract(seq, norm + 1, length - norm - 1)
-            state.env[stmt.target_name] = z3.Concat(prefix, z3.Unit(val), suffix)
+            self._store_mutable(state, stmt.target_name, z3.Concat(prefix, z3.Unit(val), suffix))
             return [state]
 
         if isinstance(stmt, AugAssignStmt):
@@ -1455,7 +1540,25 @@ class SymbolicEngine:
                 )
                 state.terminated = True
                 return [state]
-            state.env[stmt.target] = val
+            is_mutable_list_iadd = (
+                stmt.op == "+" and z3.is_seq(val) and not z3.is_string(val)
+            )
+            if is_mutable_list_iadd:
+                if state.obj_ids.get(stmt.target) == -1:
+                    self.has_unsupported = True
+                    self._record_obligation(
+                        prop_type=PropertyType.POSTCONDITION,
+                        description=f"Unsupported in-place '+=' on aliased variable '{stmt.target}'",
+                        location=stmt.location,
+                        status=ObligationStatus.UNSUPPORTED,
+                        reason=f"'{stmt.target}' has indirect/conditional alias identity; in-place '+=' cannot be verified soundly",
+                    )
+                    state.raised = "__UNSUPPORTED__"
+                    state.terminated = True
+                    return [state]
+                self._store_mutable(state, stmt.target, val)
+            else:
+                state.env[stmt.target] = val
             state.trace.append(f"line {stmt.location.line}: {stmt.target} {stmt.op}= ...")
             return [state]
 
@@ -1496,9 +1599,21 @@ class SymbolicEngine:
                     name = stmt.expr.target.name
                     seq = state.env.get(name)
                     if seq is not None and z3.is_seq(seq):
+                        if state.obj_ids.get(name) == -1:
+                            self.has_unsupported = True
+                            self._record_obligation(
+                                prop_type=PropertyType.POSTCONDITION,
+                                description=f"Unsupported '.append()' on aliased variable '{name}'",
+                                location=stmt.location,
+                                status=ObligationStatus.UNSUPPORTED,
+                                reason=f"'{name}' has indirect/conditional alias identity; mutation cannot be verified soundly",
+                            )
+                            state.raised = "__UNSUPPORTED__"
+                            state.terminated = True
+                            return [state]
                         val = self._eval_expr(stmt.expr.args[0], state, emit_safety=True)
                         if seq.decl().name() == "seq.empty" and seq.sort().basis() != val.sort():
-                            state.env[name] = z3.Unit(val)
+                            self._store_mutable(state, name, z3.Unit(val))
                             return [state]
                         if seq.sort().basis() != val.sort():
                             self.has_unsupported = True
@@ -1512,7 +1627,7 @@ class SymbolicEngine:
                             state.raised = "__UNSUPPORTED__"
                             state.terminated = True
                             return [state]
-                        state.env[name] = z3.Concat(seq, z3.Unit(val))
+                        self._store_mutable(state, name, z3.Concat(seq, z3.Unit(val)))
                         return [state]
             try:
                 self._eval_expr(stmt.expr, state, emit_safety=True)

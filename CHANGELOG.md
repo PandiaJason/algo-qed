@@ -5,6 +5,21 @@ All notable changes to ALGO(qed) will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.5] - 2026-12-27
+
+### Added
+- Strict CI mode (`algo-qed verify --strict`): exits `3` on `BOUNDED_VERIFIED` and `2` when no contracted functions are found, so CI pipelines never pass without an unbounded `VERIFIED` proof.
+
+### Fixed
+- **Soundness:** Preserved exact Python operand values for short-circuit `and` / `or` (`BoolOp`) using `z3.If(py_to_bool(v), ...)` instead of coercing to boolean (raises `UNSUPPORTED` for incompatible operand sorts).
+- **Soundness:** Modeled Python `None` and bare `return` using a disjoint singleton Z3 sort (`PY_NONE_SORT` / `PY_NONE_VAL`) instead of integer `0`, with `py_to_bool(None) == False` and disjoint-sort `is` / `is not` semantics.
+- **Soundness:** Tracked mutable container aliasing via `SymbolicState.obj_ids`:
+  - Direct `b = a` aliasing propagates mutations (`b[i] = x`, `b.append(x)`, `b[k] = v`, and in-place list `b += [x]`) to all aliases.
+  - Indirect/conditional aliasing (`b = a if cond else [1]`, `b = a or [1]`, calls, etc.) marks identity unknown (`-1`) and fails loudly as `UNSUPPORTED` on any later in-place mutation instead of returning a false `VERIFIED`.
+  - Fixed duplicated alias block inside `AugAssignStmt` that previously broke in-place list `+=` tracking.
+- **CLI:** Forwarded `--float-mode`, `--overflow-mode`, and `--check-proofs` (`export_smtlib`) into `verify_directory()`.
+- Added regression tests covering all 7 reported soundness cases (`test_astra_four_soundness_bugs_fixed`, `test_astra_aliasing_and_iadd_soundness_fixed`) and `--strict` / directory CLI options.
+
 ## [0.1.4] - 2026-12-22
 
 ### Added

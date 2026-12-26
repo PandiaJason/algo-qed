@@ -12,6 +12,14 @@ from typing import Any
 
 import z3
 
+PY_NONE_SORT = z3.DeclareSort("__PyNone")
+PY_NONE_VAL = z3.Const("__py_none", PY_NONE_SORT)
+
+
+def is_py_none(expr: Any) -> bool:
+    """True iff `expr` is the singleton Python None Z3 sentinel."""
+    return z3.is_expr(expr) and expr.sort() == PY_NONE_SORT
+
 
 def py_floor_div(a: z3.ArithRef, b: z3.ArithRef) -> z3.ArithRef:
     """Exact arbitrary-precision Python floor division `a // b` (for b != 0).
@@ -77,6 +85,8 @@ def py_index_in_bounds(idx: z3.ArithRef, length: z3.ArithRef) -> z3.BoolRef:
 
 def py_to_bool(expr: Any) -> z3.BoolRef:
     """Convert a Z3 expression to a Python truthiness Z3 BoolRef."""
+    if is_py_none(expr):
+        return z3.BoolVal(False)
     if z3.is_bool(expr):
         return expr
     if z3.is_int(expr):

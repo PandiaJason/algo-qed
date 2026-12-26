@@ -77,3 +77,40 @@ def loop_fn(n: int) -> int:
     assert gate.bounded_only is True
     assert gate.formally_verified is False
     assert gate.ready_for_verified_badge is False
+
+
+def test_cli_strict_mode_and_directory_options(tmp_path):
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir()
+    (empty_dir / "plain.py").write_text("def helper(x: int) -> int:\n    return x + 1\n", encoding="utf-8")
+    assert cli_main(["verify", str(empty_dir)]) == 0
+    assert cli_main(["verify", str(empty_dir), "--strict"]) == 2
+
+    bounded_file = tmp_path / "bounded.py"
+    bounded_file.write_text(
+        '''
+# @requires n >= 0
+# @ensures result >= 0
+def loop_fn(n: int) -> int:
+    i = 0
+    while i < n:
+        i = i + 1
+    return i
+''',
+        encoding="utf-8",
+    )
+    assert cli_main(["verify", str(bounded_file)]) == 0
+    assert cli_main(["verify", str(bounded_file), "--strict"]) == 3
+
+    verified_dir = tmp_path / "verified"
+    verified_dir.mkdir()
+    (verified_dir / "ok.py").write_text(
+        '''
+# @requires 0 <= x <= 1
+# @ensures result >= 0
+def add_one(x: float) -> float:
+    return x + 1
+''',
+        encoding="utf-8",
+    )
+    assert cli_main(["verify", str(verified_dir), "--strict", "--float-mode", "ieee754", "--overflow-mode", "strict"]) == 0

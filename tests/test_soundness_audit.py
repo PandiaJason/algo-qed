@@ -403,3 +403,139 @@ def float_mixed(x: float) -> float:
         float_mode="ieee754",
     )[0]
     assert rep.status in (VerificationStatus.VERIFIED, VerificationStatus.DISPROVEN)
+
+
+def test_astra_four_soundness_bugs_fixed():
+    # Exact 4 repros reported against v0.1.4 — all must be DISPROVEN and confirmed by replay.
+    repro_src = '''
+# @requires x >= 2
+# @ensures result == 1
+def fallback(x: int) -> int:
+    return x or 1
+
+# @requires x >= 2
+# @ensures result == 0
+def missing(x: int) -> int:
+    return
+
+# @requires x >= 2
+# @ensures result == 1
+def select_value(x: int) -> int:
+    return (x and 7) + 0
+
+# @requires x >= 2
+# @ensures result == 0
+def update(x: int) -> int:
+    a = [0]
+    b = a
+    b[0] = x
+    return a[0]
+'''
+    reports = {r.function_name: r for r in verify_source(repro_src)}
+    for name in ("fallback", "missing", "select_value", "update"):
+        assert reports[name].status == VerificationStatus.DISPROVEN, f"{name} got {reports[name].status}"
+        assert reports[name].counterexamples, f"{name} missing counterexample"
+        assert reports[name].counterexamples[0].confirmed is True, f"{name} counterexample not confirmed"
+
+    # Matching positive controls must prove VERIFIED.
+    control_src = '''
+# @requires x >= 2
+# @ensures result == x
+def fallback_ok(x: int) -> int:
+    return x or 1
+
+# @requires x >= 2
+# @ensures result is None
+def missing_ok(x: int):
+    return
+
+# @requires x >= 2
+# @ensures result == 7
+def select_value_ok(x: int) -> int:
+    return (x and 7) + 0
+
+# @requires x >= 2
+# @ensures result == x
+def update_ok(x: int) -> int:
+    a = [0]
+    b = a
+    b[0] = x
+    return a[0]
+
+# @requires x >= 2
+# @ensures result == 0
+def rebind_no_alias_ok(x: int) -> int:
+    a = [0]
+    b = a
+    b = [1]
+    b[0] = x
+    return a[0]
+
+# @requires x >= 2
+# @ensures result == x
+def dict_alias_ok(x: int) -> int:
+    d1 = {}
+    d2 = d1
+    d2[1] = x
+    return d1[1]
+'''
+    ctrl_reports = {r.function_name: r for r in verify_source(control_src)}
+    for name in ("fallback_ok", "missing_ok", "select_value_ok", "update_ok", "rebind_no_alias_ok", "dict_alias_ok"):
+        assert ctrl_reports[name].status == VerificationStatus.VERIFIED, f"{name} got {ctrl_reports[name].status}"
+
+    # Dict aliasing negative check
+    dict_bug = verify_source(
+        '''
+# @requires x >= 2
+# @ensures result == 0
+def dict_alias_bug(x: int) -> int:
+    d1 = {1: 0}
+    d2 = d1
+    d2[1] = x
+    return d1[1]
+'''
+    )[0]
+    assert dict_bug.status == VerificationStatus.DISPROVEN
+    assert dict_bug.counterexamples[0].confirmed is True
+
+
+def test_astra_aliasing_and_iadd_soundness_fixed():
+    src = '''
+# @requires x >= 2
+# @ensures result == 0
+def conditional(x: int) -> int:
+    a = [0]
+    b = a if x > 0 else [1]
+    b[0] = x
+    return a[0]
+
+# @requires x >= 2
+# @ensures result == 0
+def via_or(x: int) -> int:
+    a = [0]
+    b = a or [1]
+    b[0] = x
+    return a[0]
+
+# @requires x >= 2
+# @ensures result == 1
+def extend_list(x: int) -> int:
+    a = [0]
+    b = a
+    b += [x]
+    return len(a)
+
+# @requires x >= 2
+# @ensures result == 2
+def extend_list_ok(x: int) -> int:
+    a = [0]
+    b = a
+    b += [x]
+    return len(a)
+'''
+    reports = {r.function_name: r for r in verify_source(src)}
+    assert reports["conditional"].status == VerificationStatus.UNSUPPORTED
+    assert reports["via_or"].status == VerificationStatus.UNSUPPORTED
+    assert reports["extend_list"].status == VerificationStatus.DISPROVEN
+    assert reports["extend_list"].counterexamples[0].confirmed is True
+    assert reports["extend_list_ok"].status == VerificationStatus.VERIFIED
