@@ -5,6 +5,15 @@ All notable changes to ALGO(qed) will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.7] - 2026-12-27
+
+### Fixed
+- **Soundness:** Resolved the remaining 3 aliasing soundness issues (13/13 cumulative audit findings fixed):
+  - Mutable parameter aliasing (`shared(a, a)`): functions with 2+ mutable parameters (`list`/`dict`) conservatively taint them as unknown (`-1`) so in-place mutations return `UNSUPPORTED`.
+  - Nested mutable containers (`box = [a]`): allocating a container literal taints any mutable variables referenced inside it.
+  - Self-rebinding (`a = a or [1]`): taints referenced mutable alias groups *before* overwriting `state.obj_ids[stmt.target] = -1`.
+- Added regression test `test_astra_param_nested_and_self_rebind_aliasing_fixed` in `tests/test_soundness_audit.py`.
+
 ## [0.1.6] - 2026-12-27
 
 ### Fixed

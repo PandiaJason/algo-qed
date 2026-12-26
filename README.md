@@ -353,7 +353,7 @@ All results below are reproducible directly from `benchmarks/` — see full meth
 
 ## Status & Limitations
 
-ALGO(qed) is `v0.1.6` (experimental). Supported subsets and known limits are documented in [docs/capability_matrix.md](docs/capability_matrix.md) and [docs/security_and_tcb.md](docs/security_and_tcb.md).
+ALGO(qed) is `v0.1.7` (experimental). Supported subsets and known limits are documented in [docs/capability_matrix.md](docs/capability_matrix.md) and [docs/security_and_tcb.md](docs/security_and_tcb.md).
 
 | Component | Status | Scope |
 |---|---|---|

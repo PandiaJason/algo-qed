@@ -58,12 +58,21 @@ class VerificationConditionGenerator:
         engine._current_func = func
 
         init_state = SymbolicState()
+        mutable_params: list[str] = []
         for param in func.params:
             sym = _make_symbol(param.name, param.ir_type, float_mode=self.limits.float_mode)
             init_state.env[param.name] = sym
             init_state.old_env[param.name] = sym
             init_state.var_types[param.name] = param.ir_type
             engine.input_symbols[param.name] = sym
+            if engine._is_mutable_val(sym):
+                mutable_params.append(param.name)
+
+        # In Python, two or more mutable parameters may alias at call sites (e.g. f(x, x)).
+        # Conservatively taint them as unknown (-1) so in-place mutations fail loudly as UNSUPPORTED.
+        if len(mutable_params) >= 2:
+            for pname in mutable_params:
+                init_state.obj_ids[pname] = -1
 
         # Translate preconditions and class/method invariants
         pre_formulas: list[z3.BoolRef] = []

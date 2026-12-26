@@ -1390,17 +1390,21 @@ class SymbolicEngine:
                         src_id = self._obj_counter
                         state.obj_ids[stmt.value.name] = src_id
                     state.obj_ids[stmt.target] = src_id
-                elif isinstance(stmt.value, (ListLit, DictLit, SetLit)) or (
-                    isinstance(stmt.value, BinOp) and stmt.value.op == "+"
-                ):
+                elif isinstance(stmt.value, (ListLit, DictLit, SetLit)):
+                    # Outer container is newly allocated, but any mutable variable stored inside it
+                    # (e.g. `box = [a]`) is now a nested/escaping reference — taint those vars (-1).
+                    self._taint_free_mutable_vars(state, stmt.value)
+                    self._obj_counter += 1
+                    state.obj_ids[stmt.target] = self._obj_counter
+                elif isinstance(stmt.value, BinOp) and stmt.value.op == "+":
                     self._obj_counter += 1
                     state.obj_ids[stmt.target] = self._obj_counter
                 else:
                     # Indirect/conditional alias (e.g. `a if cond else [1]`, `a or [1]`, calls):
-                    # bidirectionally taint BOTH target and any mutable vars referenced in value
-                    # as unknown (-1), so mutation through EITHER side fails loudly as UNSUPPORTED.
-                    state.obj_ids[stmt.target] = -1
+                    # taint referenced mutable vars FIRST while target still holds its old alias
+                    # group (handles self-rebinding `a = a or [1]`), THEN mark target unknown (-1).
                     self._taint_free_mutable_vars(state, stmt.value)
+                    state.obj_ids[stmt.target] = -1
             else:
                 state.obj_ids.pop(stmt.target, None)
             if stmt.annotation is not None:

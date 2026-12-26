@@ -579,3 +579,34 @@ def transitive_reverse_alias(x: int) -> int:
     reports = {r.function_name: r for r in verify_source(src)}
     for name in ("reverse_conditional", "reverse_append", "reverse_extend", "transitive_reverse_alias"):
         assert reports[name].status == VerificationStatus.UNSUPPORTED, f"{name} got {reports[name].status}"
+
+
+def test_astra_param_nested_and_self_rebind_aliasing_fixed():
+    src = '''
+# @requires len(a) == 1
+# @requires len(b) == 1
+# @ensures result == 1
+def shared(a: list[int], b: list[int]) -> int:
+    a.append(2)
+    return len(b)
+
+# @requires x >= 2
+# @ensures result == 0
+def nested(x: int) -> int:
+    a = [0]
+    box = [a]
+    a[0] = x
+    return box[0][0]
+
+# @requires x >= 2
+# @ensures result == 0
+def rebind(x: int) -> int:
+    a = [0]
+    b = a
+    a = a or [1]
+    b[0] = x
+    return a[0]
+'''
+    reports = {r.function_name: r for r in verify_source(src)}
+    for name in ("shared", "nested", "rebind"):
+        assert reports[name].status == VerificationStatus.UNSUPPORTED, f"{name} got {reports[name].status}"
